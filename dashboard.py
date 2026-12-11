@@ -16,6 +16,7 @@ from database import (
     update_alert_status,
     update_incident_status,
 )
+from ml_detector import DEFAULT_THRESHOLD as ML_THRESHOLD
 
 EVENT_COLUMNS = [
     "timestamp",
@@ -26,8 +27,16 @@ EVENT_COLUMNS = [
     "attack_type",
     "mitre_id",
     "risk_score",
+    "ml_score",
     "evidence_hash",
 ]
+EVENT_COLUMN_CONFIG = {
+    "ml_score": st.column_config.ProgressColumn(
+        "ml_score", help="ML malicious probability (0.00 - 1.00)",
+        min_value=0.0, max_value=1.0, format="%.2f",
+    ),
+}
+ML_ANOMALY_LABEL = "ML Anomaly"
 LIMIT_OPTIONS = [10, 25, 50, 100, 250, 500]
 ALL_SERVICES = "All"
 SERVICE_OPTIONS = [ALL_SERVICES, "HTTP", "SSH"]
@@ -56,9 +65,29 @@ def query_scalar(query, params=()):
 def load_all_events():
     conn = sqlite3.connect(DB_NAME)
     try:
-        return pd.read_sql_query("SELECT * FROM events ORDER BY id DESC", conn)
+        return normalize_ml_scores(pd.read_sql_query("SELECT * FROM events ORDER BY id DESC", conn))
     finally:
         conn.close()
+
+
+def normalize_ml_scores(df):
+    if df.empty or "ml_score" not in df.columns:
+        return df
+    df = df.copy()
+    df["ml_score"] = pd.to_numeric(df["ml_score"], errors="coerce").fillna(0.0).clip(0.0, 1.0).round(2)
+    return df
+
+
+def ml_summary(df):
+    if df.empty:
+        return 0, 0
+    anomalies = 0
+    if "attack_type" in df.columns:
+        anomalies = int((df["attack_type"].fillna("").astype(str).str.strip() == ML_ANOMALY_LABEL).sum())
+    flagged = 0
+    if "ml_score" in df.columns:
+        flagged = int((pd.to_numeric(df["ml_score"], errors="coerce").fillna(0.0) >= ML_THRESHOLD).sum())
+    return anomalies, flagged
 
 
 def get_kpis():
@@ -101,11 +130,11 @@ def normalize_status(value):
     return str(value or "").strip().lower()
 
 
-def show_table(df, empty_message):
+def show_table(df, empty_message, column_config=None):
     if df.empty:
         st.info(empty_message)
     else:
-        st.dataframe(df, width="stretch", hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True, column_config=column_config)
 
 
 def style_figure(fig, height=360):
@@ -355,7 +384,7 @@ def build_incident_report(incident, related_alerts, related_events, iptables_rul
 Each event is sealed with a SHA-256 `evidence_hash` computed over
 `timestamp + source_ip + service + payload` for forensic integrity verification.
 {truncated_note}
-{md_table(events_section, ['id', 'timestamp', 'service', 'endpoint_or_cmd', 'attack_type', 'mitre_id', 'risk_score', 'payload', 'evidence_hash'], {'payload': 80, 'endpoint_or_cmd': 60})}
+{md_table(events_section, ['id', 'timestamp', 'service', 'endpoint_or_cmd', 'attack_type', 'mitre_id', 'risk_score', 'ml_score', 'payload', 'evidence_hash'], {'payload': 80, 'endpoint_or_cmd': 60})}
 ## 6. Recommended Mitigation
 
 ### Firewall (iptables)
@@ -428,6 +457,13 @@ with analytics_tab:
     st.subheader(f"Threat Analytics ({len(analytics_df)} events)")
     if analytics_df.empty:
         st.info("No events captured yet (or none match the current filters).")
+    else:
+        ml_anomalies, ml_flagged = ml_summary(analytics_df)
+        st.caption(
+            f"ML detector: {ml_anomalies} event(s) classified as {ML_ANOMALY_LABEL} "
+            f"(missed by signature rules, caught by ML) | {ml_flagged} event(s) with "
+            f"ml_score >= {ML_THRESHOLD:.2f} across all attack types."
+        )
 
     col_left, col_right = st.columns(2)
     with col_left:
@@ -445,7 +481,7 @@ with analytics_tab:
 
 with events_tab:
     events_df = to_dataframe(get_recent_events(limit=event_limit), EVENT_COLUMNS)
-    events_df = apply_filters(events_df, ip_filter, service_filter)
+    events_df = normalize_ml_scores(apply_filters(events_df, ip_filter, service_filter))
 
     title_col, download_col = st.columns([4, 1], vertical_alignment="center")
     with title_col:
@@ -460,7 +496,10 @@ with events_tab:
             width="stretch",
             key="download_events_csv",
         )
-    show_table(events_df, "No events captured yet (or none match the current filters).")
+    show_table(
+        events_df, "No events captured yet (or none match the current filters).",
+        column_config=EVENT_COLUMN_CONFIG,
+    )
 
 with alerts_tab:
     st.subheader(f"Alerts ({len(alerts_df)})")
@@ -559,7 +598,7 @@ with incidents_tab:
                 with st.expander(f"Related events ({len(related_events)})"):
                     st.dataframe(
                         related_events.reindex(columns=EVENT_COLUMNS),
-                        width="stretch", hide_index=True,
+                        width="stretch", hide_index=True, column_config=EVENT_COLUMN_CONFIG,
                     )
 
             action_left, action_right = st.columns(2)

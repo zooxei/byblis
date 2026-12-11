@@ -18,6 +18,7 @@ rules and downloadable reports.
 - [Detection and Correlation Logic](#detection-and-correlation-logic)
 - [Quick Start](#quick-start)
 - [CLI Options](#cli-options)
+- [Testing and Evaluation](#testing-and-evaluation)
 - [Data Model](#data-model)
 - [Troubleshooting](#troubleshooting)
 - [Ethical and Legal Disclaimer](#ethical-and-legal-disclaimer)
@@ -31,6 +32,7 @@ rules and downloadable reports.
 | **HTTP honeypot** | Flask app that imitates a "Northbridge Systems" internal admin portal: login form, document search, `/admin` area, and a catch-all route that returns Apache-style `403`/`404` pages. |
 | **SSH honeypot** | Paramiko server that imitates an Ubuntu 22.04 host (`prod-srv-01`). It accepts any credentials and gives a root shell with a fake filesystem and about 30 emulated commands (`ls`, `cat`, `ps`, `netstat`, `wget`, `curl`, `sudo`, ...). Works for interactive shells and `ssh host "cmd"` exec requests. |
 | **Threat classification** | Rule-based analyzer that detects Command Injection, SQL Injection, Path Traversal, XSS, Directory Probing, Credential Access and automated scanners. It decodes URL/HTML encoding in several passes so simple encoding tricks do not hide payloads. |
+| **ML fallback** | scikit-learn classifier (character n-gram TF-IDF + lexical features, logistic regression) that scores every event. When no rule matches and the score is >= 0.65, the event is classified as **ML Anomaly**. |
 | **Framework mapping** | Each event gets a **MITRE ATT&CK** technique (e.g. `T1190`, `T1059`, `T1110`), a **CWE** ID (e.g. `CWE-89`, `CWE-78`), a **Kill Chain** stage and a 0-100 risk score. |
 | **Correlation** | Per-source-IP engine that raises high-risk, brute-force and enumeration-burst alerts over a sliding 5-minute window and opens an incident for hostile sources. |
 | **Mitigation rules** | Each incident includes a generated `iptables` blocking rule and a **Snort / Suricata** rule with a deterministic SID. |
@@ -38,7 +40,8 @@ rules and downloadable reports.
 | **SOC dashboard** | Streamlit + Plotly dashboard with KPI cards, charts (attack type, MITRE technique, service, severity), an attack timeline, IP and service filters, alert triage and an incident response playbook. |
 | **Reports** | Export filtered events as **CSV** and each incident as a **Markdown report**. |
 | **Single-command launch** | `main.py` starts all services, monitors them and shuts them down cleanly (Windows Job Object and process-tree kill, so no leftover process keeps a port busy). |
-| **Attack simulator** | `attack_simulator.py` replays a four-stage attack that triggers every detection rule, for demos and testing. |
+| **Attack simulator** | `attack_simulator.py` replays a five-stage attack that triggers every detection rule and the ML fallback, for demos and testing. |
+| **Tests and evaluation** | `pytest` suite (106 test cases) and an offline evaluation script with a rule-based vs. hybrid ablation study. |
 
 ---
 
@@ -62,6 +65,7 @@ rules and downloadable reports.
   +--------------------------------------------------+              | updates status
   | analyzer.py    -> attack type, MITRE, CWE,       |              |
   |                   kill chain stage, risk score   |              |
+  | ml_detector.py -> ML fallback score (ml_score)   |              |
   +--------------------------------------------------+              |
   | database.py    -> insert event + SHA-256 hash    |              |
   +--------------------------------------------------+              |
@@ -76,6 +80,7 @@ rules and downloadable reports.
                  +----------------------+
 
   attack_simulator.py --(HTTP :8080 + SSH :2222)--> honeypots   (demo traffic)
+  evaluate.py, tests/ --(in-process, no servers)--> analyzer, database, correlation
 ```
 
 ### Modules
@@ -84,12 +89,15 @@ rules and downloadable reports.
 |---|---|
 | `main.py` | Initializes the database (optionally resetting it), starts the web honeypot, SSH honeypot and dashboard as subprocesses with the active interpreter, prints a status banner, watches the child processes and shuts them down on `Ctrl+C` / `SIGTERM`. |
 | `web_honeypot.py` | Flask HTTP honeypot on `127.0.0.1:8080`. Serves the fake login portal (`/`, `/login`), document search (`/search`), `/admin` and a catch-all route, and logs method, path, query, form/body and User-Agent for each request. Uses `X-Forwarded-For` as the source IP when present. |
-| `ssh_honeypot.py` | Paramiko SSH honeypot on `0.0.0.0:2222`. Logs every login attempt and command, emulates a shell (including `;`, `&&`, `\|\|` and pipes) and generates `ssh_host_key.pem` on first run. |
-| `analyzer.py` | Ordered, regex-based classifier. Maps each event to an attack type, MITRE ATT&CK ID, Kill Chain stage, CWE ID and risk score, and adds a bonus for known scanner User-Agents (`sqlmap`, `nikto`, `nmap`, `hydra`, `gobuster`, ...). |
+| `ssh_honeypot.py` | Paramiko SSH honeypot on `0.0.0.0:2222`. Logs every login attempt and command, emulates a shell (including `;`, `&&`, `\|\|` and pipes; separators inside single or double quotes are not split) and generates `ssh_host_key.pem` on first run. |
+| `analyzer.py` | Ordered, regex-based classifier. Maps each event to an attack type, MITRE ATT&CK ID, Kill Chain stage, CWE ID and risk score, and adds a bonus for known scanner User-Agents (`sqlmap`, `nikto`, `nmap`, `hydra`, `gobuster`, ...). Falls back to `ml_detector.py` when no rule matches (`use_ml=False` disables it) and returns the `ml_score` for every event. |
+| `ml_detector.py` | ML anomaly detector. A `FeatureUnion` of character 2-4 gram TF-IDF and 9 scaled lexical features (length, entropy, percent-escape and delimiter ratios, mixed case, ...) feeds a class-balanced logistic regression. Trained in-process on first use from 175 benign and 173 malicious built-in samples (`random_state=42`); inputs are URL/HTML-decoded up to 3 times. `python ml_detector.py` prints 5-fold cross-validated metrics used to pick the 0.65 threshold. |
 | `correlation.py` | Deterministic correlation engine. Generates high-risk, brute-force and enumeration-burst alerts, escalates incidents and builds `iptables` / Snort rules. Has a dry-run self-test (`python correlation.py`). |
-| `database.py` | SQLite storage (`honeypot.db`) for the `events`, `alerts` and `incidents` tables, SHA-256 evidence hashing and open/closed status updates. |
+| `database.py` | SQLite storage (`honeypot.db`) for the `events`, `alerts` and `incidents` tables, SHA-256 evidence hashing, open/closed status updates, and an in-place migration that adds `events.ml_score` to older databases. |
 | `dashboard.py` | Streamlit SOC dashboard: KPIs, Plotly charts, live event table with CSV export, alert triage, and an incident playbook with mitigation rules and Markdown report export. |
-| `attack_simulator.py` | Traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection) and SSH post-exploitation commands. |
+| `attack_simulator.py` | Traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection), SSH post-exploitation commands, and obfuscated/evasion payloads aimed at the ML fallback (Stage 5). |
+| `evaluate.py` | Offline evaluation on a labeled 64-sample dataset (30 standard malicious, 22 benign / tricky normal, 12 obfuscated / evasion). Reports confusion matrix, accuracy, precision, recall, F1, FPR, per-group and per-category results and latency; `--compare` runs the rule-based vs. hybrid ablation, `--json PATH` exports the summary. |
+| `tests/test_honeyguard.py` | `pytest` suite (106 test cases) for the database schema and migration, evidence hashing, status updates, analyzer rules, ML detector, SSH command splitting and correlation engine. Each test uses a temporary SQLite database. |
 
 ---
 
@@ -109,6 +117,11 @@ Rules are checked from highest to lowest severity; the first match wins.
 | Automated Scanning | T1595 | Reconnaissance | CWE-200 | 45 |
 | Credential Access | T1110 | Credential Access | CWE-307 | 40 |
 | Normal / Recon | T1595 | Reconnaissance | N/A | 10 |
+| ML Anomaly | T1027 | Exploitation | CWE-20 | 55-85 |
+
+**ML Anomaly** is used only when no rule matches and `ml_score >= 0.65`; the risk scales
+linearly from 55 at the threshold to 85 at a score of 1.0. Rule matches are never overridden
+by the ML detector.
 
 Requests from known scanner User-Agents get a **+5** risk bonus (capped at 100).
 SSH login attempts are always recorded as **Credential Access**.
@@ -184,12 +197,13 @@ In a **second terminal** (with the virtual environment activated):
 python attack_simulator.py
 ```
 
-The simulator runs four stages and prints a summary:
+The simulator runs five stages and prints a summary:
 
 1. **HTTP Recon & Directory Probing Burst**: `/.env`, `/.git/config`, `/wp-admin`, `/phpmyadmin`, `/backup.sql`, `/config.php`
 2. **HTTP Credential Brute-Force**: 6 POST attempts against `/login`
 3. **HTTP Web Exploitation**: SQL injection, XSS, path traversal and command injection payloads
 4. **SSH Login & Post-Exploitation**: `whoami`, `id`, `uname -a`, `ls -la`, `cat /etc/passwd`, `wget`, `curl ... | sh`
+5. **Obfuscated / Evasion Payloads (ML Anomaly)**: inline-comment SQLi, double-encoded XSS with `atob`, and an SSH `python3 -c` one-liner that bypass the signature rules
 
 ### 4. Open the dashboard
 
@@ -243,7 +257,35 @@ Press **`Ctrl+C`** in the `main.py` terminal. All services are stopped and ports
 ```bash
 python analyzer.py      # classify sample payloads
 python correlation.py   # dry-run correlation scenarios on a temporary database
+python ml_detector.py   # 5-fold cross-validated threshold report for the ML detector
 ```
+
+---
+
+## Testing and Evaluation
+
+Neither command needs the honeypots to be running.
+
+```bash
+pytest -v                      # 106 test cases, temporary SQLite database per test
+python evaluate.py             # hybrid analyzer report on the 64-sample labeled dataset
+python evaluate.py --compare   # ablation: rule-based only vs. hybrid (rules + ML)
+```
+
+Ablation summary (`python evaluate.py --compare`, 64 samples). A sample counts as
+malicious when the predicted attack type is not `Normal / Recon`.
+
+| Metric | Rule-Based Only | Hybrid (Rules + ML) |
+|---|---|---|
+| Accuracy | 87.5% | 93.8% |
+| F1-Score | 89.5% | 95.2% |
+| Obfuscated / Evasion Recall | 33.3% | 83.3% |
+| Benign FPR | 0.0% | 9.1% |
+| Mean Latency per event | 0.011 ms | 0.731 ms |
+
+The ML fallback recovers 6 of the 12 evasion samples that the rules miss, at the cost of
+2 false positives out of 22 benign samples and higher per-event latency. Latency depends
+on the machine.
 
 ---
 
@@ -253,7 +295,7 @@ python correlation.py   # dry-run correlation scenarios on a temporary database
 
 | Table | Key Columns |
 |---|---|
-| `events` | `timestamp`, `source_ip`, `source_port`, `service`, `endpoint_or_cmd`, `payload`, `user_agent`, `attack_type`, `mitre_id`, `kill_chain_stage`, `cwe_id`, `risk_score`, `evidence_hash` |
+| `events` | `timestamp`, `source_ip`, `source_port`, `service`, `endpoint_or_cmd`, `payload`, `user_agent`, `attack_type`, `mitre_id`, `kill_chain_stage`, `cwe_id`, `risk_score`, `evidence_hash`, `ml_score` (REAL, default 0.0; not part of the evidence hash) |
 | `alerts` | `timestamp`, `source_ip`, `alert_title`, `severity`, `event_count`, `mitre_id`, `status` |
 | `incidents` | `timestamp`, `source_ip`, `total_risk_score`, `summary`, `recommended_iptables`, `recommended_snort`, `status` |
 

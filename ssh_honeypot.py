@@ -74,7 +74,7 @@ def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, i
             service=LOGIN_SERVICE, endpoint_or_cmd=endpoint_or_cmd, payload=payload, user_agent=user_agent
         )
         if is_login and analysis["attack_type"] == DEFAULT_ATTACK_TYPE:
-            analysis = dict(LOGIN_CLASSIFICATION)
+            analysis = {**LOGIN_CLASSIFICATION, "ml_score": analysis.get("ml_score", 0.0)}
 
         event_id = insert_event(
             source_ip=source_ip,
@@ -88,6 +88,7 @@ def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, i
             kill_chain_stage=analysis["kill_chain_stage"],
             cwe_id=analysis["cwe_id"],
             risk_score=analysis["risk_score"],
+            ml_score=analysis.get("ml_score", 0.0),
         )
         correlation = correlate_event(
             source_ip=source_ip,
@@ -467,9 +468,24 @@ class FakeShell:
 
     @staticmethod
     def split_chain(line):
-        for separator in ("&&", "||"):
-            line = line.replace(separator, ";")
-        return [part.strip() for part in line.split(";") if part.strip()]
+        """Split on ;, && and || unless the separator is inside single or double quotes."""
+        parts, current, quote, index = [], [], None, 0
+        while index < len(line):
+            char = line[index]
+            if quote:
+                if char == quote:
+                    quote = None
+            elif char in ("'", '"'):
+                quote = char
+            elif char == ";" or line.startswith(("&&", "||"), index):
+                parts.append("".join(current))
+                current = []
+                index += 1 if char == ";" else 2
+                continue
+            current.append(char)
+            index += 1
+        parts.append("".join(current))
+        return [part.strip() for part in parts if part.strip()]
 
     @staticmethod
     def apply_filter(stage, output):

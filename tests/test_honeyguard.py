@@ -13,6 +13,7 @@ import correlation  # noqa: E402
 import database  # noqa: E402
 import ml_detector  # noqa: E402
 from analyzer import analyze_event  # noqa: E402
+from ssh_honeypot import FakeShell  # noqa: E402
 
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
 SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -49,6 +50,7 @@ def ingest(ip, endpoint, payload="", user_agent=BROWSER_UA, service="HTTP"):
         kill_chain_stage=analysis["kill_chain_stage"],
         cwe_id=analysis["cwe_id"],
         risk_score=analysis["risk_score"],
+        ml_score=analysis.get("ml_score", 0.0),
     )
     return correlation.correlate_event(
         source_ip=ip,
@@ -81,6 +83,7 @@ def test_init_db_creates_expected_tables(temp_db):
     ("events", {
         "id", "timestamp", "source_ip", "source_port", "service", "endpoint_or_cmd", "payload",
         "user_agent", "attack_type", "mitre_id", "kill_chain_stage", "cwe_id", "risk_score", "evidence_hash",
+        "ml_score",
     }),
     ("alerts", {"id", "timestamp", "source_ip", "alert_title", "severity", "event_count", "mitre_id", "status"}),
     ("incidents", {
@@ -146,6 +149,82 @@ def test_insert_event_defaults_timestamp_and_hash(temp_db):
     assert datetime.fromisoformat(row["timestamp"]).tzinfo is not None
     assert row["risk_score"] == 0
     assert SHA256_HEX.match(row["evidence_hash"])
+
+
+def test_events_ml_score_column_is_real_with_zero_default(temp_db):
+    column = {row["name"]: row for row in query(temp_db, "PRAGMA table_info(events)")}["ml_score"]
+    assert column["type"] == "REAL"
+    assert float(column["dflt_value"]) == 0.0
+
+
+def test_insert_event_persists_ml_score(temp_db):
+    event_id = database.insert_event("203.0.113.20", 1, "HTTP", "GET /search", "query: q=x", ml_score=0.9351)
+    row = query(temp_db, "SELECT ml_score FROM events WHERE id = ?", (event_id,))[0]
+    assert row["ml_score"] == pytest.approx(0.9351)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"ml_score": None}])
+def test_insert_event_ml_score_defaults_to_zero(temp_db, kwargs):
+    event_id = database.insert_event("203.0.113.21", 1, "HTTP", "GET /", "", **kwargs)
+    row = query(temp_db, "SELECT ml_score FROM events WHERE id = ?", (event_id,))[0]
+    assert isinstance(row["ml_score"], float)
+    assert row["ml_score"] == 0.0
+
+
+def test_ml_score_does_not_change_evidence_hash(temp_db):
+    timestamp = "2026-12-11T18:00:00+00:00"
+    low = database.insert_event("192.0.2.7", 1, "HTTP", "GET /", "a=1", timestamp=timestamp, ml_score=0.1)
+    high = database.insert_event("192.0.2.7", 1, "HTTP", "GET /", "a=1", timestamp=timestamp, ml_score=0.9)
+    hashes = {row["id"]: row["evidence_hash"] for row in query(temp_db, "SELECT id, evidence_hash FROM events")}
+    expected = hashlib.sha256(f"{timestamp}192.0.2.7HTTPa=1".encode("utf-8")).hexdigest()
+    assert hashes[low] == hashes[high] == expected
+
+
+def test_ingested_event_stores_analyzer_ml_score(temp_db, monkeypatch):
+    monkeypatch.setattr(ml_detector, "predict_malicious_proba", lambda _text: 0.97)
+    analysis = analyze_event("HTTP", "GET /search?q=garden+tools", "", BROWSER_UA)
+    event_id = database.insert_event(
+        "198.51.100.30", 1, "HTTP", "GET /search?q=garden+tools", "",
+        attack_type=analysis["attack_type"], risk_score=analysis["risk_score"],
+        ml_score=analysis.get("ml_score", 0.0),
+    )
+    row = query(temp_db, "SELECT attack_type, ml_score FROM events WHERE id = ?", (event_id,))[0]
+    assert row == {"attack_type": "ML Anomaly", "ml_score": pytest.approx(0.97)}
+
+
+def test_init_db_migrates_legacy_events_table(tmp_path, monkeypatch):
+    legacy_db = tmp_path / "legacy_honeypot.db"
+    conn = sqlite3.connect(legacy_db)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, source_ip TEXT,
+                source_port INTEGER, service TEXT, endpoint_or_cmd TEXT, payload TEXT,
+                user_agent TEXT, attack_type TEXT, mitre_id TEXT, kill_chain_stage TEXT,
+                cwe_id TEXT, risk_score INTEGER, evidence_hash TEXT
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO events (timestamp, source_ip, service, payload, evidence_hash) VALUES (?, ?, ?, ?, ?)",
+            ("2026-12-01T10:00:00+00:00", "192.0.2.77", "HTTP", "old", "legacyhash"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(database, "DB_NAME", str(legacy_db))
+    database.init_db()
+    database.init_db()
+
+    assert "ml_score" in {row["name"] for row in query(legacy_db, "PRAGMA table_info(events)")}
+    legacy_row = query(legacy_db, "SELECT * FROM events WHERE source_ip = ?", ("192.0.2.77",))[0]
+    assert legacy_row["ml_score"] == 0.0
+    assert legacy_row["evidence_hash"] == "legacyhash"
+
+    new_id = database.insert_event("192.0.2.78", 1, "SSH", "id", "id", ml_score=0.75)
+    assert query(legacy_db, "SELECT ml_score FROM events WHERE id = ?", (new_id,))[0]["ml_score"] == 0.75
 
 
 def test_evidence_hash_changes_when_payload_is_tampered(temp_db):
@@ -400,6 +479,16 @@ def test_ml_below_threshold_stays_normal(monkeypatch):
     monkeypatch.setattr(ml_detector, "predict_malicious_proba", lambda _text: ml_detector.DEFAULT_THRESHOLD - 0.01)
     result = analyze_event("HTTP", "GET /search?q=garden+tools", "", BROWSER_UA)
     assert result["attack_type"] == "Normal / Recon"
+
+
+# SSH fake shell
+
+@pytest.mark.parametrize("line, expected", [
+    ("whoami; id", ["whoami", "id"]),
+    ("python3 -c 'import os;os.system(\"id\")'", ["python3 -c 'import os;os.system(\"id\")'"]),
+])
+def test_split_chain_respects_quotes(line, expected):
+    assert FakeShell.split_chain(line) == expected
 
 
 # Correlation engine

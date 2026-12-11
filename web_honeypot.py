@@ -178,6 +178,7 @@ def log_request():
             kill_chain_stage=analysis["kill_chain_stage"],
             cwe_id=analysis["cwe_id"],
             risk_score=analysis["risk_score"],
+            ml_score=analysis.get("ml_score", 0.0),
         )
         correlation = correlate_event(
             source_ip=source_ip,

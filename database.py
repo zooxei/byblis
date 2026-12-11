@@ -41,7 +41,8 @@ def init_db():
                 kill_chain_stage TEXT,
                 cwe_id TEXT,
                 risk_score INTEGER,
-                evidence_hash TEXT
+                evidence_hash TEXT,
+                ml_score REAL DEFAULT 0.0
             );
 
             CREATE TABLE IF NOT EXISTS alerts (
@@ -67,9 +68,17 @@ def init_db():
             );
             """
         )
+        _migrate_events_table(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def _migrate_events_table(conn):
+    """Add columns introduced after the first release to databases created by older versions."""
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(events)").fetchall()}
+    if "ml_score" not in existing:
+        conn.execute("ALTER TABLE events ADD COLUMN ml_score REAL DEFAULT 0.0")
 
 
 def insert_event(
@@ -85,10 +94,12 @@ def insert_event(
     cwe_id=None,
     risk_score=0,
     timestamp=None,
+    ml_score: float = 0.0,
 ):
     """Insert an event and return its row id. The evidence hash is computed automatically."""
     timestamp = timestamp or _now()
     evidence_hash = _compute_evidence_hash(timestamp, source_ip, service, payload)
+    ml_score = float(ml_score or 0.0)
 
     conn = _connect()
     try:
@@ -97,13 +108,13 @@ def insert_event(
             INSERT INTO events (
                 timestamp, source_ip, source_port, service, endpoint_or_cmd,
                 payload, user_agent, attack_type, mitre_id, kill_chain_stage,
-                cwe_id, risk_score, evidence_hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cwe_id, risk_score, evidence_hash, ml_score
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 timestamp, source_ip, source_port, service, endpoint_or_cmd,
                 payload, user_agent, attack_type, mitre_id, kill_chain_stage,
-                cwe_id, risk_score, evidence_hash,
+                cwe_id, risk_score, evidence_hash, ml_score,
             ),
         )
         conn.commit()
