@@ -5,6 +5,7 @@ import logging
 from flask import Flask, render_template_string, request
 
 from analyzer import analyze_event
+from correlation import correlate_event
 from database import init_db, insert_event
 
 HOST = "127.0.0.1"
@@ -161,11 +162,12 @@ def log_request():
         endpoint_or_cmd = f"{request.method} {request.path}"
         payload = build_payload()
         user_agent = request.headers.get("User-Agent", "")
+        source_ip = get_source_ip()
         analysis = analyze_event(
             service="HTTP", endpoint_or_cmd=endpoint_or_cmd, payload=payload, user_agent=user_agent
         )
-        insert_event(
-            source_ip=get_source_ip(),
+        event_id = insert_event(
+            source_ip=source_ip,
             source_port=int(request.environ.get("REMOTE_PORT") or 0),
             service="HTTP",
             endpoint_or_cmd=endpoint_or_cmd,
@@ -177,14 +179,29 @@ def log_request():
             cwe_id=analysis["cwe_id"],
             risk_score=analysis["risk_score"],
         )
+        correlation = correlate_event(
+            source_ip=source_ip,
+            attack_type=analysis["attack_type"],
+            mitre_id=analysis["mitre_id"],
+            kill_chain_stage=analysis["kill_chain_stage"],
+            risk_score=analysis["risk_score"],
+            event_id=event_id,
+        )
     except Exception:
-        logger.exception("Failed to store event for %s %s", request.method, request.path)
+        logger.exception("Failed to store or correlate event for %s %s", request.method, request.path)
     else:
         logger.info(
-            "Captured %s %s from %s -> %s (risk %d)",
-            request.method, request.path, get_source_ip(),
-            analysis["attack_type"], analysis["risk_score"],
+            "Captured %s %s from %s -> %s (risk %d, event #%d)",
+            request.method, request.path, source_ip,
+            analysis["attack_type"], analysis["risk_score"], event_id,
         )
+        for alert in correlation["alerts_created"]:
+            logger.warning(
+                "ALERT [%s] %s from %s (%s)",
+                alert["severity"], alert["alert_title"], source_ip, alert["mitre_id"],
+            )
+        if correlation["incident_created"]:
+            logger.warning("INCIDENT #%d opened for %s", correlation["incident_id"], source_ip)
 
 
 def error_page(code):
