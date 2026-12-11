@@ -192,6 +192,33 @@ def get_incidents():
     return _fetch_all("SELECT * FROM incidents ORDER BY id DESC")
 
 
+VALID_STATUSES = ("open", "closed")
+
+
+def _update_status(table, row_id, status):
+    status = (status or "").strip().lower()
+    if status not in VALID_STATUSES:
+        raise ValueError(f"Invalid status '{status}'. Expected one of: {', '.join(VALID_STATUSES)}")
+
+    conn = _connect()
+    try:
+        cursor = conn.execute(f"UPDATE {table} SET status = ? WHERE id = ?", (status, int(row_id)))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def update_alert_status(alert_id, status):
+    """Set an alert's status to 'open' or 'closed'. Returns True if a row was updated."""
+    return _update_status("alerts", alert_id, status)
+
+
+def update_incident_status(incident_id, status):
+    """Set an incident's status to 'open' or 'closed'. Returns True if a row was updated."""
+    return _update_status("incidents", incident_id, status)
+
+
 if __name__ == "__main__":
     init_db()
     print(f"[+] Database initialized: {DB_NAME}")
