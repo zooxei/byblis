@@ -1,4 +1,4 @@
-"""Offline evaluation of the rule-based analyzer against a labeled HTTP/SSH dataset."""
+"""Offline evaluation of the hybrid analyzer against a labeled HTTP/SSH dataset."""
 
 import argparse
 import json
@@ -119,11 +119,11 @@ DATASET = [
 ]
 
 
-def evaluate_sample(sample, repeat):
+def evaluate_sample(sample, repeat, use_ml=True):
     timings = []
     for _ in range(repeat):
         start = time.perf_counter()
-        result = analyze_event(sample.service, sample.endpoint, sample.payload, sample.user_agent)
+        result = analyze_event(sample.service, sample.endpoint, sample.payload, sample.user_agent, use_ml=use_ml)
         timings.append((time.perf_counter() - start) * 1000)
     predicted_malicious = result["attack_type"] != BENIGN_LABEL
     return {
@@ -300,20 +300,92 @@ def build_summary(results, repeat):
     }
 
 
+def run_mode(repeat, use_ml):
+    for sample in DATASET:
+        analyze_event(sample.service, sample.endpoint, sample.payload, sample.user_agent, use_ml=use_ml)
+    results = [evaluate_sample(sample, repeat, use_ml) for sample in DATASET]
+    return build_summary(results, repeat), results
+
+
+def ablation_metrics(summary):
+    overall, groups = summary["overall"], summary["groups"]
+    return {
+        "accuracy": overall["accuracy"],
+        "precision": overall["precision"],
+        "recall": overall["recall"],
+        "f1_score": overall["f1_score"],
+        "standard_recall": groups[STANDARD]["value"],
+        "evasion_recall": groups[EVASION]["value"],
+        "benign_fpr": groups[BENIGN]["value"],
+        "mean_latency_ms": summary["latency"]["mean_ms"],
+    }
+
+
+ABLATION_ROWS = (
+    ("Accuracy", "accuracy"),
+    ("Precision", "precision"),
+    ("Recall", "recall"),
+    ("F1-Score", "f1_score"),
+    ("Standard Malicious Recall", "standard_recall"),
+    ("Obfuscated / Evasion Recall", "evasion_recall"),
+    ("Benign FPR", "benign_fpr"),
+    ("Mean Latency (ms)", "mean_latency_ms"),
+)
+
+
+def print_comparison(rule_metrics, hybrid_metrics, deltas, repeat):
+    print(f"HoneyGuard Ablation Study: {len(DATASET)} samples, {repeat} timed run(s) per sample")
+    print(f"Prediction rule: {PREDICTION_RULE}")
+
+    rows = []
+    for name, key in ABLATION_ROWS:
+        if key == "mean_latency_ms":
+            cells = [f"{rule_metrics[key]:.4f}", f"{hybrid_metrics[key]:.4f}", f"{deltas[key]:+.4f}"]
+        else:
+            cells = [pct(rule_metrics[key]), pct(hybrid_metrics[key]), f"{deltas[key] * 100:+.1f} pp"]
+        rows.append([name, *cells])
+    print_table("Rule-Based Only vs Hybrid (Rules + ML)", ["Metric", "Rule-Based Only", "Hybrid (Rules + ML)", "Delta"], rows)
+
+
+def run_comparison(repeat):
+    rule_summary, _ = run_mode(repeat, use_ml=False)
+    hybrid_summary, hybrid_results = run_mode(repeat, use_ml=True)
+    rule_metrics, hybrid_metrics = ablation_metrics(rule_summary), ablation_metrics(hybrid_summary)
+    deltas = {key: hybrid_metrics[key] - rule_metrics[key] for key in rule_metrics}
+
+    print_comparison(rule_metrics, hybrid_metrics, deltas, repeat)
+    for title, kind in (("Hybrid Missed Attacks (FN)", "fn"), ("Hybrid False Alarms (FP)", "fp")):
+        rows = [r for r in hybrid_results if not r["correct"] and (r["is_malicious"] == (kind == "fn"))]
+        print(f"\n{title}: {len(rows)}")
+        for r in rows:
+            print(f"  - expected {r['label']}, got {r['predicted_type']} (risk {r['risk_score']}): {describe(r)}")
+
+    return {
+        "mode": "compare",
+        "dataset_size": len(DATASET),
+        "repeat": repeat,
+        "prediction_rule": PREDICTION_RULE,
+        "rule_based": {"metrics": rule_metrics, "summary": rule_summary},
+        "hybrid": {"metrics": hybrid_metrics, "summary": hybrid_summary},
+        "deltas": deltas,
+    }
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Evaluate the HoneyGuard rule-based analyzer on a labeled dataset.")
+    parser = argparse.ArgumentParser(description="Evaluate the HoneyGuard analyzer on a labeled dataset.")
     parser.add_argument("--json", metavar="PATH", help="export the evaluation summary as JSON")
     parser.add_argument("--repeat", type=int, default=20, help="timed runs per sample for latency (default: 20)")
+    parser.add_argument("--compare", action="store_true",
+                        help="ablation study: rule-based only vs hybrid (rules + ML) on the same dataset")
     args = parser.parse_args(argv)
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
 
-    for sample in DATASET:
-        analyze_event(sample.service, sample.endpoint, sample.payload, sample.user_agent)
-
-    results = [evaluate_sample(sample, args.repeat) for sample in DATASET]
-    summary = build_summary(results, args.repeat)
-    print_report(summary, results)
+    if args.compare:
+        summary = run_comparison(args.repeat)
+    else:
+        summary, results = run_mode(args.repeat, use_ml=True)
+        print_report(summary, results)
 
     if args.json:
         with open(args.json, "w", encoding="utf-8") as handle:
