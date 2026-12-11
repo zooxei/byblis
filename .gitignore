@@ -1,5 +1,21 @@
+# Python virtual environment and bytecode
 .venv/
 __pycache__/
 *.pyc
+
+# Runtime SQLite database (captured attacker data)
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Private SSH host key generated on first run
+ssh_host_key.pem
+
+# Exported reports and logs
+*.csv
+*.log
+
+# OS artifacts
 .DS_Store
+Thumbs.db
