@@ -228,10 +228,7 @@ def correlate_event(
     risk_score: int,
     event_id: int | None = None,
 ) -> dict:
-    """Correlate a newly recorded event with recent history and persist resulting alerts/incidents.
-
-    If ``event_id`` is None the event is assumed not to be stored yet and is counted in memory only.
-    """
+    """Correlate an event with recent history and persist alerts/incidents (event_id=None counts it in memory only)."""
     now = _utcnow()
     risk_score = int(risk_score or 0)
 

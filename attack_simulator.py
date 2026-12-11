@@ -1,12 +1,4 @@
-"""HoneyGuard demo traffic generator.
-
-Replays a realistic four-stage attack against the running honeypots so every
-detection rule, correlation alert and incident escalation fires on the dashboard.
-
-Usage:
-    python main.py                # in one terminal
-    python attack_simulator.py    # in another terminal
-"""
+"""Demo traffic generator that replays a four-stage attack against the running HoneyGuard honeypots."""
 
 import argparse
 import logging
@@ -103,10 +95,6 @@ def is_port_open(host, port):
         return False
 
 
-# ---------------------------------------------------------------------------
-# HTTP
-# ---------------------------------------------------------------------------
-
 class HttpAttacker:
     def __init__(self, base_url, delay, stats, source_ip=None):
         self.base_url = base_url.rstrip("/")
@@ -169,10 +157,6 @@ def stage_web_exploitation(http):
         step(f"{label:<18} {method:<4} {path:<10} {payload[:46]:<46} -> HTTP {status}")
 
 
-# ---------------------------------------------------------------------------
-# SSH
-# ---------------------------------------------------------------------------
-
 def read_until_prompt(channel, timeout=SSH_PROMPT_TIMEOUT):
     buffer = ""
     deadline = time.monotonic() + timeout
@@ -231,10 +215,6 @@ def stage_ssh(host, port, delay, stats):
     finally:
         client.close()
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 def parse_args():
     parser = argparse.ArgumentParser(

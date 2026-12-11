@@ -210,12 +210,10 @@ def _update_status(table, row_id, status):
 
 
 def update_alert_status(alert_id, status):
-    """Set an alert's status to 'open' or 'closed'. Returns True if a row was updated."""
     return _update_status("alerts", alert_id, status)
 
 
 def update_incident_status(incident_id, status):
-    """Set an incident's status to 'open' or 'closed'. Returns True if a row was updated."""
     return _update_status("incidents", incident_id, status)
 
 

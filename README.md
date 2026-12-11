@@ -1,103 +1,103 @@
-# HoneyGuard — Modular Multi-Protocol Honeypot & SOC Threat Intelligence Platform
+# HoneyGuard - Multi-Protocol Honeypot and SOC Dashboard
 
-HoneyGuard is a lightweight, modular honeypot platform written in Python. It exposes
-deceptive **HTTP** and **SSH** services, classifies every interaction against
-**MITRE ATT&CK**, **CWE** and the **Cyber Kill Chain**, correlates events into alerts
-and incidents in real time, and presents everything in an interactive **SOC dashboard**
-with ready-to-deploy mitigation rules and downloadable reports.
+HoneyGuard is a honeypot written in Python. It runs fake HTTP and SSH services and
+logs every request, login and command. Each event is classified with MITRE ATT&CK, CWE
+and the Cyber Kill Chain, and a correlation engine turns events into alerts and
+incidents. A Streamlit dashboard shows the results, along with suggested firewall/IDS
+rules and downloadable reports.
 
 > **For controlled academic and lab environments only.** See the
-> [Ethical & Legal Disclaimer](#ethical--legal-disclaimer).
+> [Ethical and Legal Disclaimer](#ethical-and-legal-disclaimer).
 
 ---
 
 ## Table of Contents
 
-- [Key Capabilities](#key-capabilities)
+- [Features](#features)
 - [System Architecture](#system-architecture)
-- [Detection & Correlation Logic](#detection--correlation-logic)
+- [Detection and Correlation Logic](#detection-and-correlation-logic)
 - [Quick Start](#quick-start)
 - [CLI Options](#cli-options)
 - [Data Model](#data-model)
 - [Troubleshooting](#troubleshooting)
-- [Ethical & Legal Disclaimer](#ethical--legal-disclaimer)
+- [Ethical and Legal Disclaimer](#ethical-and-legal-disclaimer)
 
 ---
 
-## Key Capabilities
+## Features
 
-| Capability | Description |
+| Feature | Description |
 |---|---|
-| **HTTP honeypot** | Flask-based fake "Northbridge Systems" internal admin portal with a login form, document search, `/admin` area and a catch-all route that returns realistic Apache-style `403`/`404` pages. |
-| **SSH honeypot** | Paramiko-based fake Ubuntu 22.04 server (`prod-srv-01`) that accepts any credentials and emulates an interactive root shell with a fake filesystem and ~30 emulated commands (`ls`, `cat`, `ps`, `netstat`, `wget`, `curl`, `sudo`, ...). Supports both interactive shells and `ssh host "cmd"` exec requests. |
-| **Threat classification** | Rule-based analyzer that detects Command Injection, SQL Injection, Path Traversal, XSS, Directory Probing, Credential Access and automated scanners, with multi-pass URL/HTML decoding to defeat simple encoding evasion. |
-| **Framework mapping** | Every event is tagged with a **MITRE ATT&CK** technique (e.g. `T1190`, `T1059`, `T1110`), a **CWE** weakness (e.g. `CWE-89`, `CWE-78`) and a **Kill Chain** stage, plus a 0–100 risk score. |
-| **Real-time correlation** | Per-source-IP correlation engine that raises high-risk, brute-force and enumeration-burst alerts within a sliding 5-minute window and automatically escalates hostile sources to incidents. |
-| **Automated mitigation** | Each incident ships with a generated `iptables` blocking rule and a **Snort / Suricata** IDS rule with a deterministic SID. |
-| **Forensic integrity** | Every captured event stores a **SHA-256 `evidence_hash`** over `timestamp + source_ip + service + payload` for tamper-evident evidence handling. |
-| **SOC dashboard** | Streamlit + Plotly dashboard with KPI cards, attack-type / MITRE / service / severity charts, an attack timeline, IP and service filters, alert triage and an incident response playbook. |
-| **Reporting** | One-click export of filtered events as **CSV** and of each incident as a **Markdown SOC incident report**. |
-| **One-command orchestration** | `main.py` launches all services, monitors them and shuts them down cleanly (Windows Job Object + process-tree kill, so no stale process keeps a port busy). |
-| **Attack simulator** | `attack_simulator.py` replays a realistic four-stage attack that triggers every detection rule for demos and testing. |
+| **HTTP honeypot** | Flask app that imitates a "Northbridge Systems" internal admin portal: login form, document search, `/admin` area, and a catch-all route that returns Apache-style `403`/`404` pages. |
+| **SSH honeypot** | Paramiko server that imitates an Ubuntu 22.04 host (`prod-srv-01`). It accepts any credentials and gives a root shell with a fake filesystem and about 30 emulated commands (`ls`, `cat`, `ps`, `netstat`, `wget`, `curl`, `sudo`, ...). Works for interactive shells and `ssh host "cmd"` exec requests. |
+| **Threat classification** | Rule-based analyzer that detects Command Injection, SQL Injection, Path Traversal, XSS, Directory Probing, Credential Access and automated scanners. It decodes URL/HTML encoding in several passes so simple encoding tricks do not hide payloads. |
+| **Framework mapping** | Each event gets a **MITRE ATT&CK** technique (e.g. `T1190`, `T1059`, `T1110`), a **CWE** ID (e.g. `CWE-89`, `CWE-78`), a **Kill Chain** stage and a 0-100 risk score. |
+| **Correlation** | Per-source-IP engine that raises high-risk, brute-force and enumeration-burst alerts over a sliding 5-minute window and opens an incident for hostile sources. |
+| **Mitigation rules** | Each incident includes a generated `iptables` blocking rule and a **Snort / Suricata** rule with a deterministic SID. |
+| **Evidence hashing** | Each event stores a **SHA-256 `evidence_hash`** computed over `timestamp + source_ip + service + payload`, so later changes can be detected. |
+| **SOC dashboard** | Streamlit + Plotly dashboard with KPI cards, charts (attack type, MITRE technique, service, severity), an attack timeline, IP and service filters, alert triage and an incident response playbook. |
+| **Reports** | Export filtered events as **CSV** and each incident as a **Markdown report**. |
+| **Single-command launch** | `main.py` starts all services, monitors them and shuts them down cleanly (Windows Job Object and process-tree kill, so no leftover process keeps a port busy). |
+| **Attack simulator** | `attack_simulator.py` replays a four-stage attack that triggers every detection rule, for demos and testing. |
 
 ---
 
 ## System Architecture
 
 ```
-                         ┌──────────────────────────────┐
-                         │           main.py            │
-                         │  orchestrator / supervisor   │
-                         └──────┬────────┬────────┬─────┘
-                    spawns      │        │        │      spawns
-              ┌─────────────────┘        │        └──────────────────┐
-              ▼                          ▼                           ▼
-  ┌───────────────────────┐  ┌───────────────────────┐  ┌───────────────────────┐
-  │   web_honeypot.py     │  │   ssh_honeypot.py     │  │     dashboard.py      │
-  │  HTTP  127.0.0.1:8080 │  │  SSH   0.0.0.0:2222   │  │  Streamlit :8501      │
-  └───────────┬───────────┘  └───────────┬───────────┘  └───────────▲───────────┘
-              │      every request /     │                          │
-              │      login / command     │                          │ reads events,
-              ▼                          ▼                          │ alerts, incidents;
-  ┌──────────────────────────────────────────────────┐              │ updates status
-  │ analyzer.py    → attack type, MITRE, CWE,        │              │
-  │                  kill chain stage, risk score    │              │
-  ├──────────────────────────────────────────────────┤              │
-  │ database.py    → insert event + SHA-256 hash     │              │
-  ├──────────────────────────────────────────────────┤              │
-  │ correlation.py → alerts, incidents, iptables &   │              │
-  │                  Snort/Suricata rules            │              │
-  └─────────────────────────┬────────────────────────┘              │
-                            ▼                                       │
-                 ┌──────────────────────┐                           │
-                 │ honeypot.db (SQLite) │───────────────────────────┘
-                 │ events · alerts ·    │
-                 │ incidents            │
-                 └──────────────────────┘
+                         +------------------------------+
+                         |           main.py            |
+                         |  orchestrator / supervisor   |
+                         +------+--------+--------+-----+
+                    spawns      |        |        |      spawns
+              +-----------------+        |        +------------------+
+              v                          v                           v
+  +-----------------------+  +-----------------------+  +-----------------------+
+  |   web_honeypot.py     |  |   ssh_honeypot.py     |  |     dashboard.py      |
+  |  HTTP  127.0.0.1:8080 |  |  SSH   0.0.0.0:2222   |  |  Streamlit :8501      |
+  +-----------+-----------+  +-----------+-----------+  +-----------^-----------+
+              |      every request /     |                          |
+              |      login / command     |                          | reads events,
+              v                          v                          | alerts, incidents;
+  +--------------------------------------------------+              | updates status
+  | analyzer.py    -> attack type, MITRE, CWE,       |              |
+  |                   kill chain stage, risk score   |              |
+  +--------------------------------------------------+              |
+  | database.py    -> insert event + SHA-256 hash    |              |
+  +--------------------------------------------------+              |
+  | correlation.py -> alerts, incidents, iptables &  |              |
+  |                   Snort/Suricata rules           |              |
+  +-------------------------+------------------------+              |
+                            v                                       |
+                 +----------------------+                           |
+                 | honeypot.db (SQLite) |---------------------------+
+                 | events, alerts,      |
+                 | incidents            |
+                 +----------------------+
 
-  attack_simulator.py ──(HTTP :8080 + SSH :2222)──► honeypots   (demo traffic)
+  attack_simulator.py --(HTTP :8080 + SSH :2222)--> honeypots   (demo traffic)
 ```
 
 ### Modules
 
 | Module | Responsibility |
 |---|---|
-| `main.py` | Orchestrator. Initializes the database (optionally resetting it), launches the web honeypot, SSH honeypot and dashboard as subprocesses using the active interpreter, prints a status banner, monitors child processes and performs a graceful, Windows-safe shutdown on `Ctrl+C` / `SIGTERM`. |
-| `web_honeypot.py` | Flask HTTP honeypot on `127.0.0.1:8080`. Serves the fake login portal (`/`, `/login`), document search (`/search`), `/admin` and a catch-all route; logs method, path, query, form/body and User-Agent for every request. Honors `X-Forwarded-For` for the source IP. |
-| `ssh_honeypot.py` | Paramiko SSH honeypot on `0.0.0.0:2222`. Logs every login attempt and command, emulates a realistic shell (command chaining with `;`, `&&`, `\|\|` and pipes) and auto-generates `ssh_host_key.pem` on first run. |
-| `analyzer.py` | Ordered, regex-based threat classifier. Maps each event to attack type, MITRE ATT&CK ID, Kill Chain stage, CWE ID and risk score; adds a bonus for known scanner User-Agents (`sqlmap`, `nikto`, `nmap`, `hydra`, `gobuster`, ...). |
-| `correlation.py` | Deterministic correlation engine. Generates high-risk, brute-force and enumeration-burst alerts, escalates incidents and builds `iptables` / Snort rules. Includes a self-contained dry-run test (`python correlation.py`). |
-| `database.py` | SQLite storage layer (`honeypot.db`) for the `events`, `alerts` and `incidents` tables, SHA-256 evidence hashing and open/closed status updates. |
-| `dashboard.py` | Streamlit SOC panel: KPIs, Plotly threat analytics, live event table with CSV export, alert triage, and an incident response playbook with mitigation rules and Markdown report export. |
-| `attack_simulator.py` | Demo traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection) and SSH post-exploitation commands. |
+| `main.py` | Initializes the database (optionally resetting it), starts the web honeypot, SSH honeypot and dashboard as subprocesses with the active interpreter, prints a status banner, watches the child processes and shuts them down on `Ctrl+C` / `SIGTERM`. |
+| `web_honeypot.py` | Flask HTTP honeypot on `127.0.0.1:8080`. Serves the fake login portal (`/`, `/login`), document search (`/search`), `/admin` and a catch-all route, and logs method, path, query, form/body and User-Agent for each request. Uses `X-Forwarded-For` as the source IP when present. |
+| `ssh_honeypot.py` | Paramiko SSH honeypot on `0.0.0.0:2222`. Logs every login attempt and command, emulates a shell (including `;`, `&&`, `\|\|` and pipes) and generates `ssh_host_key.pem` on first run. |
+| `analyzer.py` | Ordered, regex-based classifier. Maps each event to an attack type, MITRE ATT&CK ID, Kill Chain stage, CWE ID and risk score, and adds a bonus for known scanner User-Agents (`sqlmap`, `nikto`, `nmap`, `hydra`, `gobuster`, ...). |
+| `correlation.py` | Deterministic correlation engine. Generates high-risk, brute-force and enumeration-burst alerts, escalates incidents and builds `iptables` / Snort rules. Has a dry-run self-test (`python correlation.py`). |
+| `database.py` | SQLite storage (`honeypot.db`) for the `events`, `alerts` and `incidents` tables, SHA-256 evidence hashing and open/closed status updates. |
+| `dashboard.py` | Streamlit SOC dashboard: KPIs, Plotly charts, live event table with CSV export, alert triage, and an incident playbook with mitigation rules and Markdown report export. |
+| `attack_simulator.py` | Traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection) and SSH post-exploitation commands. |
 
 ---
 
-## Detection & Correlation Logic
+## Detection and Correlation Logic
 
 ### Classification rules (`analyzer.py`)
 
-Rules are evaluated from highest to lowest severity; the first match wins.
+Rules are checked from highest to lowest severity; the first match wins.
 
 | Attack Type | MITRE ATT&CK | Kill Chain Stage | CWE | Base Risk |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@ Rules are evaluated from highest to lowest severity; the first match wins.
 | Credential Access | T1110 | Credential Access | CWE-307 | 40 |
 | Normal / Recon | T1595 | Reconnaissance | N/A | 10 |
 
-Requests from known scanner User-Agents receive a **+5** risk bonus (capped at 100).
+Requests from known scanner User-Agents get a **+5** risk bonus (capped at 100).
 SSH login attempts are always recorded as **Credential Access**.
 
 ### Correlation rules (`correlation.py`)
@@ -119,13 +119,13 @@ All rules are evaluated per source IP over a sliding **5-minute** window.
 
 | Rule | Trigger | Severity |
 |---|---|---|
-| High-Risk Attack Alert | Any single event with risk ≥ 70 (≥ 90 is critical) | HIGH / CRITICAL |
-| Brute-Force Login Attempt | ≥ 5 Credential Access events | HIGH |
-| Directory Enumeration Burst | ≥ 5 Directory Probing / Automated Scanning events | MEDIUM |
-| Incident Escalation | ≥ 2 alerts **or** ≥ 2 distinct malicious attack types, and no open incident for the IP | Highest alert severity |
+| High-Risk Attack Alert | Any single event with risk >= 70 (>= 90 is critical) | HIGH / CRITICAL |
+| Brute-Force Login Attempt | >= 5 Credential Access events | HIGH |
+| Directory Enumeration Burst | >= 5 Directory Probing / Automated Scanning events | MEDIUM |
+| Incident Escalation | >= 2 alerts **or** >= 2 distinct malicious attack types, and no open incident for the IP | Highest alert severity |
 
 Burst alerts are de-duplicated within the window, and only one open incident is kept per
-source IP. Closing an incident in the dashboard allows a new one to be opened for that IP.
+source IP. Closing an incident in the dashboard lets a new one be opened for that IP.
 
 ---
 
@@ -154,14 +154,14 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Launch the whole platform with one command
+### 2. Start everything
 
 ```bash
 python main.py --reset-db
 ```
 
-`--reset-db` wipes the previous SQLite database for a clean demo. On startup you will
-see a banner similar to:
+`--reset-db` deletes the previous SQLite database so you start clean. On startup you
+will see a banner like this:
 
 ```
 ================================================================
@@ -186,21 +186,21 @@ python attack_simulator.py
 
 The simulator runs four stages and prints a summary:
 
-1. **HTTP Recon & Directory Probing Burst** — `/.env`, `/.git/config`, `/wp-admin`, `/phpmyadmin`, `/backup.sql`, `/config.php`
-2. **HTTP Credential Brute-Force** — 6 POST attempts against `/login`
-3. **HTTP Web Exploitation** — SQL injection, XSS, path traversal and command injection payloads
-4. **SSH Login & Post-Exploitation** — `whoami`, `id`, `uname -a`, `ls -la`, `cat /etc/passwd`, `wget`, `curl ... | sh`
+1. **HTTP Recon & Directory Probing Burst**: `/.env`, `/.git/config`, `/wp-admin`, `/phpmyadmin`, `/backup.sql`, `/config.php`
+2. **HTTP Credential Brute-Force**: 6 POST attempts against `/login`
+3. **HTTP Web Exploitation**: SQL injection, XSS, path traversal and command injection payloads
+4. **SSH Login & Post-Exploitation**: `whoami`, `id`, `uname -a`, `ls -la`, `cat /etc/passwd`, `wget`, `curl ... | sh`
 
-### 4. Open the SOC dashboard
+### 4. Open the dashboard
 
-Browse to **<http://localhost:8501>** and click **Refresh Data** to explore:
+Go to **<http://localhost:8501>** and click **Refresh Data**. The tabs are:
 
-- **Threat Analytics** — attack types, top MITRE techniques, service breakdown, severity distribution and attack timeline
-- **Live Events** — filterable event table with CSV export
-- **Alerts** — correlated alerts with close / reopen triage
-- **Incidents & Response** — incident summary, `iptables` and Snort/Suricata rules, related evidence and Markdown report download
+- **Threat Analytics**: attack types, top MITRE techniques, service breakdown, severity distribution and attack timeline
+- **Live Events**: filterable event table with CSV export
+- **Alerts**: correlated alerts with close / reopen triage
+- **Incidents & Response**: incident summary, `iptables` and Snort/Suricata rules, related evidence and Markdown report download
 
-You can also interact with the honeypots manually:
+You can also test the honeypots by hand:
 
 ```bash
 # HTTP
@@ -210,9 +210,9 @@ curl "http://127.0.0.1:8080/search?q=' OR 1=1--"
 ssh root@127.0.0.1 -p 2222
 ```
 
-### 5. Stop everything
+### 5. Stop
 
-Press **`Ctrl+C`** in the `main.py` terminal. All services are terminated and ports
+Press **`Ctrl+C`** in the `main.py` terminal. All services are stopped and ports
 8080, 2222 and 8501 are released.
 
 ---
@@ -223,7 +223,7 @@ Press **`Ctrl+C`** in the `main.py` terminal. All services are terminated and po
 
 | Flag | Description |
 |---|---|
-| `--reset-db` | Delete the SQLite database (`honeypot.db` plus `-wal` / `-shm` / `-journal` files) before initializing a fresh one. |
+| `--reset-db` | Delete the SQLite database (`honeypot.db` plus `-wal` / `-shm` / `-journal` files) before creating a new one. |
 | `--no-dashboard` | Start only the HTTP and SSH honeypots, without the Streamlit dashboard. |
 | `-h`, `--help` | Show help and exit. |
 
@@ -234,8 +234,8 @@ Press **`Ctrl+C`** in the `main.py` terminal. All services are terminated and po
 | `--http-url` | `http://127.0.0.1:8080` | Base URL of the web honeypot. |
 | `--ssh-host` | `127.0.0.1` | SSH honeypot host. |
 | `--ssh-port` | `2222` | SSH honeypot port. |
-| `--delay` | `0.25` | Seconds to wait between requests/commands (higher values give a more readable live timeline). |
-| `--source-ip` | *(none)* | Optional spoofed attacker IP sent via `X-Forwarded-For` (HTTP only), useful to create a fresh incident without resetting the database. |
+| `--delay` | `0.25` | Seconds to wait between requests/commands. Larger values make the live timeline easier to read. |
+| `--source-ip` | *(none)* | Fake attacker IP sent via `X-Forwarded-For` (HTTP only). Lets you create a new incident without resetting the database. |
 | `-h`, `--help` | | Show help and exit. |
 
 ### Standalone module self-tests
@@ -249,7 +249,7 @@ python correlation.py   # dry-run correlation scenarios on a temporary database
 
 ## Data Model
 
-`honeypot.db` (SQLite) contains three tables:
+`honeypot.db` (SQLite) has three tables:
 
 | Table | Key Columns |
 |---|---|
@@ -257,7 +257,7 @@ python correlation.py   # dry-run correlation scenarios on a temporary database
 | `alerts` | `timestamp`, `source_ip`, `alert_title`, `severity`, `event_count`, `mitre_id`, `status` |
 | `incidents` | `timestamp`, `source_ip`, `total_risk_score`, `summary`, `recommended_iptables`, `recommended_snort`, `status` |
 
-Runtime artifacts (`honeypot.db*`, `ssh_host_key.pem`, exported `*.csv`, `*.log`) are
+Runtime files (`honeypot.db*`, `ssh_host_key.pem`, exported `*.csv`, `*.log`) are
 excluded from version control via `.gitignore`.
 
 ---
@@ -266,17 +266,17 @@ excluded from version control via `.gitignore`.
 
 | Problem | Solution |
 |---|---|
-| `Port 8080/2222/8501 is already in use` | Find the owning process with `netstat -ano \| findstr :2222` (Windows) or `lsof -i :2222` (Linux/macOS) and stop it. |
-| Simulator says a honeypot is unreachable | Make sure `python main.py` is running in another terminal. |
+| `Port 8080/2222/8501 is already in use` | Find the process with `netstat -ano \| findstr :2222` (Windows) or `lsof -i :2222` (Linux/macOS) and stop it. |
+| Simulator says a honeypot is unreachable | Check that `python main.py` is running in another terminal. |
 | No new incident after re-running the simulator | Only one open incident is kept per IP. Close it in the dashboard, run `python main.py --reset-db`, or use `--source-ip`. |
-| `--reset-db` cannot delete the database | Another HoneyGuard process still holds the file; stop it first. |
-| SSH client warns that the host key changed | `ssh_host_key.pem` was regenerated; remove the old `[127.0.0.1]:2222` entry from `~/.ssh/known_hosts`. |
+| `--reset-db` cannot delete the database | Another HoneyGuard process still has the file open. Stop it first. |
+| SSH client warns that the host key changed | `ssh_host_key.pem` was regenerated. Remove the old `[127.0.0.1]:2222` entry from `~/.ssh/known_hosts`. |
 
 ---
 
-## Ethical & Legal Disclaimer
+## Ethical and Legal Disclaimer
 
-HoneyGuard is an **educational project** intended **exclusively for controlled academic,
+HoneyGuard is an **educational project** intended **only for controlled academic,
 research and lab environments**.
 
 - Deploy it only on systems and networks that **you own or are explicitly authorized** to operate.

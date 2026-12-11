@@ -44,12 +44,7 @@ SERVICE_COLORS = {"HTTP": "#3498db", "SSH": "#9b59b6"}
 REPORT_EVENT_LIMIT = 200
 
 
-# ---------------------------------------------------------------------------
-# Data access
-# ---------------------------------------------------------------------------
-
 def query_scalar(query, params=()):
-    """Run a read-only aggregate query and return the first column of the first row."""
     conn = sqlite3.connect(DB_NAME)
     try:
         row = conn.execute(query, params).fetchone()
@@ -59,7 +54,6 @@ def query_scalar(query, params=()):
 
 
 def load_all_events():
-    """Load every captured event for analytics and reporting."""
     conn = sqlite3.connect(DB_NAME)
     try:
         return pd.read_sql_query("SELECT * FROM events ORDER BY id DESC", conn)
@@ -107,10 +101,6 @@ def normalize_status(value):
     return str(value or "").strip().lower()
 
 
-# ---------------------------------------------------------------------------
-# UI helpers
-# ---------------------------------------------------------------------------
-
 def show_table(df, empty_message):
     if df.empty:
         st.info(empty_message)
@@ -147,10 +137,6 @@ def show_flash():
         message, level = entry
         getattr(st, level, st.success)(message)
 
-
-# ---------------------------------------------------------------------------
-# Charts
-# ---------------------------------------------------------------------------
 
 def count_by(df, column, label):
     if df.empty or column not in df.columns:
@@ -253,10 +239,6 @@ def timeline_chart(df):
     return fig
 
 
-# ---------------------------------------------------------------------------
-# Incident response helpers
-# ---------------------------------------------------------------------------
-
 def default_iptables(source_ip):
     return (
         f"iptables -A INPUT -s {source_ip} -j DROP\n"
@@ -331,10 +313,10 @@ def build_incident_report(incident, related_alerts, related_events, iptables_rul
         for mid in sorted(mitre_ids)
     ) or "_No MITRE ATT&CK techniques mapped._"
 
-    return f"""# HoneyGuard SOC Incident Report — Incident #{incident.get('id')}
+    return f"""# HoneyGuard SOC Incident Report - Incident #{incident.get('id')}
 
 **Generated:** {generated_at}
-**Classification:** TLP:AMBER — Internal SOC use
+**Classification:** TLP:AMBER - Internal SOC use
 
 ---
 
@@ -401,23 +383,17 @@ _Report generated automatically by HoneyGuard SOC Panel._
 """
 
 
-# ---------------------------------------------------------------------------
-# Page layout
-# ---------------------------------------------------------------------------
-
 st.set_page_config(page_title="HoneyGuard SOC Dashboard", layout="wide")
 init_db()
 
-# Header
 header_col, button_col = st.columns([5, 1], vertical_alignment="center")
 with header_col:
-    st.title("HoneyGuard — SOC Analytics & Response Panel")
+    st.title("HoneyGuard - SOC Analytics & Response Panel")
     st.caption("Threat analytics, alert triage, incident response and reporting for honeypot telemetry.")
 with button_col:
     if st.button("Refresh Data", type="primary", width="stretch"):
         st.rerun()
 
-# Sidebar filters
 st.sidebar.header("Filters")
 ip_filter = st.sidebar.text_input("Source IP", placeholder="e.g. 203.0.113.10").strip()
 service_filter = st.sidebar.selectbox("Service", SERVICE_OPTIONS)
@@ -429,7 +405,6 @@ st.sidebar.caption(
     "The events limit applies to the Live Events table."
 )
 
-# KPI cards
 kpis = get_kpis()
 kpi_cols = st.columns(4)
 kpi_cols[0].metric("Total Captured Events", kpis["total_events"], border=True)
@@ -449,7 +424,6 @@ analytics_tab, events_tab, alerts_tab, incidents_tab = st.tabs(
     ["Threat Analytics", "Live Events", "Alerts", "Incidents & Response"]
 )
 
-# --- Tab 1: Threat Analytics ------------------------------------------------
 with analytics_tab:
     st.subheader(f"Threat Analytics ({len(analytics_df)} events)")
     if analytics_df.empty:
@@ -469,7 +443,6 @@ with analytics_tab:
 
     render_chart(timeline_chart(analytics_df), "No timestamped events available.", "chart_timeline")
 
-# --- Tab 2: Live Events -----------------------------------------------------
 with events_tab:
     events_df = to_dataframe(get_recent_events(limit=event_limit), EVENT_COLUMNS)
     events_df = apply_filters(events_df, ip_filter, service_filter)
@@ -489,7 +462,6 @@ with events_tab:
         )
     show_table(events_df, "No events captured yet (or none match the current filters).")
 
-# --- Tab 3: Alerts ----------------------------------------------------------
 with alerts_tab:
     st.subheader(f"Alerts ({len(alerts_df)})")
     show_table(alerts_df, "No alerts have been generated yet.")
@@ -501,8 +473,8 @@ with alerts_tab:
         def format_alert(alert_id):
             alert = alert_records[alert_id]
             return (
-                f"#{alert_id} · [{alert.get('severity') or '-'}] {alert.get('alert_title') or '-'} "
-                f"· {alert.get('source_ip') or '-'} · {normalize_status(alert.get('status')).upper()}"
+                f"#{alert_id} | [{alert.get('severity') or '-'}] {alert.get('alert_title') or '-'} "
+                f"| {alert.get('source_ip') or '-'} | {normalize_status(alert.get('status')).upper()}"
             )
 
         select_col, action_col = st.columns([4, 1], vertical_alignment="bottom")
@@ -526,7 +498,6 @@ with alerts_tab:
                     flash(f"Alert #{selected_alert_id} could not be updated.", "error")
                 st.rerun()
 
-# --- Tab 4: Incidents & Response -------------------------------------------
 with incidents_tab:
     st.subheader(f"Incidents ({len(incidents_df)})")
     show_table(incidents_df, "No incidents have been opened yet.")
@@ -538,9 +509,9 @@ with incidents_tab:
         def format_incident(incident_id):
             incident = incident_records[incident_id]
             return (
-                f"#{incident_id} · {incident.get('source_ip') or '-'} "
-                f"· Risk {incident.get('total_risk_score')} "
-                f"· {normalize_status(incident.get('status')).upper()}"
+                f"#{incident_id} | {incident.get('source_ip') or '-'} "
+                f"| Risk {incident.get('total_risk_score')} "
+                f"| {normalize_status(incident.get('status')).upper()}"
             )
 
         selected_incident_id = st.selectbox(

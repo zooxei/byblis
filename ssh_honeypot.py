@@ -58,20 +58,12 @@ logging.getLogger("paramiko").setLevel(logging.CRITICAL)
 logger = logging.getLogger("ssh_honeypot")
 
 
-# --------------------------------------------------------------------------- #
-# Host key
-# --------------------------------------------------------------------------- #
-
 def load_host_key():
     if not os.path.exists(HOST_KEY_FILE):
         logger.info("Generating %d-bit RSA host key at %s", HOST_KEY_BITS, HOST_KEY_FILE)
         paramiko.RSAKey.generate(HOST_KEY_BITS).write_private_key_file(HOST_KEY_FILE)
     return paramiko.RSAKey(filename=HOST_KEY_FILE)
 
-
-# --------------------------------------------------------------------------- #
-# Event logging
-# --------------------------------------------------------------------------- #
 
 def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, is_login=False):
     """Analyze, store and correlate an SSH event. Never raises so the fake shell keeps running."""
@@ -121,10 +113,6 @@ def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, i
     if correlation["incident_created"]:
         logger.warning("INCIDENT #%d opened for %s", correlation["incident_id"], source_ip)
 
-
-# --------------------------------------------------------------------------- #
-# SSH server interface
-# --------------------------------------------------------------------------- #
 
 class HoneypotServer(paramiko.ServerInterface):
     def __init__(self, transport, source_ip, source_port):
@@ -182,10 +170,6 @@ class HoneypotServer(paramiko.ServerInterface):
         self.session_ready.set()
         return True
 
-
-# --------------------------------------------------------------------------- #
-# Fake Ubuntu shell
-# --------------------------------------------------------------------------- #
 
 FAKE_FILES = {
     "/etc/hostname": f"{HOSTNAME}\n",
@@ -344,8 +328,6 @@ class FakeShell:
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self.newline = "\r\n" if server.pty_requested else "\n"
 
-    # ---- I/O helpers --------------------------------------------------------
-
     @property
     def prompt(self):
         location = "~" if self.cwd == HOME_DIR else self.cwd
@@ -356,8 +338,6 @@ class FakeShell:
             self.channel.sendall(text.replace("\r\n", "\n").replace("\n", self.newline).encode("utf-8"))
         except (OSError, EOFError, paramiko.SSHException):
             pass
-
-    # ---- session modes ------------------------------------------------------
 
     def run_exec(self, command):
         self.log_command(command)
@@ -470,8 +450,6 @@ class FakeShell:
             "To see these additional updates run: apt list --upgradable\n\n"
             f"Last login: {last_login} from 10.0.12.44\n"
         )
-
-    # ---- command emulation --------------------------------------------------
 
     def execute(self, line):
         """Run a full command line (supports ;, &&, || and simple pipes). Returns (output, exit_code)."""
@@ -754,10 +732,6 @@ STATIC_OUTPUTS = {
     "last": "root     pts/0        10.0.12.44       Fri Dec 11 11:48 - 12:02  (00:14)\n\nwtmp begins Tue Nov 28 08:41:02 2026\n",
 }
 
-
-# --------------------------------------------------------------------------- #
-# Connection handling
-# --------------------------------------------------------------------------- #
 
 def handle_client(client_socket, address, host_key):
     source_ip, source_port = address[0], address[1]

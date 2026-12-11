@@ -1,10 +1,4 @@
-"""HoneyGuard orchestrator: initializes the database and runs all services.
-
-Usage:
-    python main.py                 # HTTP + SSH honeypots + SOC dashboard
-    python main.py --no-dashboard  # honeypots only
-    python main.py --reset-db      # wipe the SQLite database before starting
-"""
+"""HoneyGuard orchestrator that initializes the database and runs the honeypots and dashboard."""
 
 import argparse
 import os
@@ -64,10 +58,6 @@ def build_services(include_dashboard):
 def log(level, message):
     print(f"[{time.strftime('%H:%M:%S')}] [{level}] {message}", flush=True)
 
-
-# ---------------------------------------------------------------------------
-# Windows Job Object: guarantees children die even if this process is killed
-# ---------------------------------------------------------------------------
 
 class WindowsJob:
     """Kill-on-close Job Object so no child can outlive the orchestrator."""
@@ -175,10 +165,6 @@ class WindowsJob:
             self.handle = None
 
 
-# ---------------------------------------------------------------------------
-# Database
-# ---------------------------------------------------------------------------
-
 def reset_database():
     db_path = (PROJECT_DIR / database.DB_NAME).resolve()
     removed = []
@@ -198,10 +184,6 @@ def reset_database():
     else:
         log("INFO", "Database reset: no existing database files found")
 
-
-# ---------------------------------------------------------------------------
-# Process management
-# ---------------------------------------------------------------------------
 
 def is_port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -323,10 +305,6 @@ def print_banner(services, include_dashboard):
     print(line)
     print(flush=True)
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 class ShutdownRequested(Exception):
     pass
