@@ -4,6 +4,7 @@ import logging
 
 from flask import Flask, render_template_string, request
 
+from analyzer import analyze_event
 from database import init_db, insert_event
 
 HOST = "127.0.0.1"
@@ -157,23 +158,33 @@ def build_payload():
 
 def log_request():
     try:
+        endpoint_or_cmd = f"{request.method} {request.path}"
+        payload = build_payload()
+        user_agent = request.headers.get("User-Agent", "")
+        analysis = analyze_event(
+            service="HTTP", endpoint_or_cmd=endpoint_or_cmd, payload=payload, user_agent=user_agent
+        )
         insert_event(
             source_ip=get_source_ip(),
             source_port=int(request.environ.get("REMOTE_PORT") or 0),
             service="HTTP",
-            endpoint_or_cmd=f"{request.method} {request.path}",
-            payload=build_payload(),
-            user_agent=request.headers.get("User-Agent", ""),
-            attack_type="unclassified",
-            mitre_id="",
-            kill_chain_stage="",
-            cwe_id="",
-            risk_score=0,
+            endpoint_or_cmd=endpoint_or_cmd,
+            payload=payload,
+            user_agent=user_agent,
+            attack_type=analysis["attack_type"],
+            mitre_id=analysis["mitre_id"],
+            kill_chain_stage=analysis["kill_chain_stage"],
+            cwe_id=analysis["cwe_id"],
+            risk_score=analysis["risk_score"],
         )
     except Exception:
         logger.exception("Failed to store event for %s %s", request.method, request.path)
     else:
-        logger.info("Captured %s %s from %s", request.method, request.path, get_source_ip())
+        logger.info(
+            "Captured %s %s from %s -> %s (risk %d)",
+            request.method, request.path, get_source_ip(),
+            analysis["attack_type"], analysis["risk_score"],
+        )
 
 
 def error_page(code):
