@@ -241,7 +241,7 @@ def describe(r):
 
 
 def print_report(summary, results):
-    print(f"HoneyGuard Analyzer Evaluation: {len(results)} samples, {summary['repeat']} timed run(s) per sample")
+    print(f"Byblis Analyzer Evaluation: {len(results)} samples, {summary['repeat']} timed run(s) per sample")
     print(f"Prediction rule: {PREDICTION_RULE}")
 
     m = summary["overall"]
@@ -334,7 +334,7 @@ ABLATION_ROWS = (
 
 
 def print_comparison(rule_metrics, hybrid_metrics, deltas, repeat):
-    print(f"HoneyGuard Ablation Study: {len(DATASET)} samples, {repeat} timed run(s) per sample")
+    print(f"Byblis Ablation Study: {len(DATASET)} samples, {repeat} timed run(s) per sample")
     print(f"Prediction rule: {PREDICTION_RULE}")
 
     rows = []
@@ -372,7 +372,7 @@ def run_comparison(repeat):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Evaluate the HoneyGuard analyzer on a labeled dataset.")
+    parser = argparse.ArgumentParser(description="Evaluate the Byblis analyzer on a labeled dataset.")
     parser.add_argument("--json", metavar="PATH", help="export the evaluation summary as JSON")
     parser.add_argument("--repeat", type=int, default=20, help="timed runs per sample for latency (default: 20)")
     parser.add_argument("--compare", action="store_true",

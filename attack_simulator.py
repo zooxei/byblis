@@ -1,4 +1,4 @@
-"""Demo traffic generator that replays a five-stage attack against the running HoneyGuard honeypots."""
+"""Demo traffic generator that replays a five-stage attack against the running Byblis honeypots."""
 
 import argparse
 import logging
@@ -242,7 +242,7 @@ def run_ssh_session(host, port, delay, stats, commands):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Generate realistic attack traffic against the HoneyGuard honeypots.")
+        description="Generate realistic attack traffic against the Byblis honeypots.")
     parser.add_argument("--http-url", default="http://127.0.0.1:8080",
                         help="base URL of the web honeypot (default: %(default)s)")
     parser.add_argument("--ssh-host", default="127.0.0.1",
@@ -299,7 +299,7 @@ def main():
     logging.getLogger("paramiko").setLevel(logging.CRITICAL)
 
     print("=" * 64)
-    print("  HoneyGuard Attack Simulator")
+    print("  Byblis Attack Simulator")
     print(f"  Web target : {args.http_url}")
     print(f"  SSH target : {args.ssh_host}:{args.ssh_port}")
     if args.source_ip:

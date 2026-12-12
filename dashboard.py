@@ -1,4 +1,4 @@
-"""HoneyGuard SOC Analytics, Response & Reporting Panel (Streamlit)."""
+"""Byblis SOC Analytics, Response & Reporting Panel (Streamlit)."""
 
 import sqlite3
 from datetime import datetime, timezone
@@ -278,7 +278,7 @@ def default_iptables(source_ip):
 def default_snort(source_ip, incident_id):
     return (
         f'alert ip {source_ip} any -> $HOME_NET any '
-        f'(msg:"HoneyGuard - Traffic from correlated attacker {source_ip}"; '
+        f'(msg:"Byblis - Traffic from correlated attacker {source_ip}"; '
         f"sid:{9000000 + int(incident_id)}; rev:1;)"
     )
 
@@ -342,7 +342,7 @@ def build_incident_report(incident, related_alerts, related_events, iptables_rul
         for mid in sorted(mitre_ids)
     ) or "_No MITRE ATT&CK techniques mapped._"
 
-    return f"""# HoneyGuard SOC Incident Report - Incident #{incident.get('id')}
+    return f"""# Byblis SOC Incident Report - Incident #{incident.get('id')}
 
 **Generated:** {generated_at}
 **Classification:** TLP:AMBER - Internal SOC use
@@ -405,19 +405,19 @@ Each event is sealed with a SHA-256 `evidence_hash` computed over
 2. Deploy the IDS signature and monitor for further hits.
 3. Search production logs for activity from `{source_ip}` during the observed window.
 4. Verify evidence integrity by recomputing the SHA-256 hashes listed above.
-5. Close the incident in HoneyGuard once containment is confirmed.
+5. Close the incident in Byblis once containment is confirmed.
 
 ---
-_Report generated automatically by HoneyGuard SOC Panel._
+_Report generated automatically by Byblis SOC Panel._
 """
 
 
-st.set_page_config(page_title="HoneyGuard SOC Dashboard", layout="wide")
+st.set_page_config(page_title="Byblis SOC Dashboard", layout="wide")
 init_db()
 
 header_col, button_col = st.columns([5, 1], vertical_alignment="center")
 with header_col:
-    st.title("HoneyGuard - SOC Analytics & Response Panel")
+    st.title("Byblis - SOC Analytics & Response Panel")
     st.caption("Threat analytics, alert triage, incident response and reporting for honeypot telemetry.")
 with button_col:
     if st.button("Refresh Data", type="primary", width="stretch"):
@@ -490,7 +490,7 @@ with events_tab:
         st.download_button(
             "Download Filtered Events (CSV)",
             data=events_df.to_csv(index=False).encode("utf-8"),
-            file_name=f"honeyguard_events_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}.csv",
+            file_name=f"byblis_events_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}.csv",
             mime="text/csv",
             disabled=events_df.empty,
             width="stretch",
@@ -622,7 +622,7 @@ with incidents_tab:
                 st.download_button(
                     "Download SOC Incident Report (.md)",
                     data=report_md.encode("utf-8"),
-                    file_name=f"honeyguard_incident_{selected_incident_id}_report.md",
+                    file_name=f"byblis_incident_{selected_incident_id}_report.md",
                     mime="text/markdown",
                     width="stretch",
                     key="download_incident_report",

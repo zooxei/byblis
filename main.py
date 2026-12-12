@@ -1,4 +1,4 @@
-"""HoneyGuard orchestrator that initializes the database and runs the honeypots and dashboard."""
+"""Byblis orchestrator that initializes the database and runs the honeypots and dashboard."""
 
 import argparse
 import os
@@ -292,7 +292,7 @@ def print_banner(services, include_dashboard):
     line = "=" * width
     print()
     print(line)
-    print("  HoneyGuard - Honeypot & Threat Intelligence Platform".center(width))
+    print("  Byblis - Honeypot & Threat Intelligence Platform".center(width))
     print(line)
     for service in services:
         status = "RUNNING" if service.is_running() else "FAILED"
@@ -344,7 +344,7 @@ def monitor(services):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run the HoneyGuard honeypots and SOC dashboard together.")
+        description="Run the Byblis honeypots and SOC dashboard together.")
     parser.add_argument("--reset-db", action="store_true",
                         help="delete the SQLite database (and -wal/-shm files) before starting")
     parser.add_argument("--no-dashboard", action="store_true",
@@ -397,7 +397,7 @@ def main():
     for service in services:
         if is_port_in_use(service.port):
             log("WARN", f"Port {service.port} is still in use by another process.")
-    log("INFO", "HoneyGuard shut down cleanly.")
+    log("INFO", "Byblis shut down cleanly.")
     return exit_code
 
 

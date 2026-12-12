@@ -1,6 +1,6 @@
-# HoneyGuard - Multi-Protocol Honeypot and SOC Dashboard
+# Byblis - Multi-Protocol Honeypot and SOC Dashboard
 
-HoneyGuard is a honeypot written in Python. It runs fake HTTP and SSH services and
+Byblis is a honeypot written in Python. It runs fake HTTP and SSH services and
 logs every request, login and command. Each event is classified with MITRE ATT&CK, CWE
 and the Cyber Kill Chain, and a correlation engine turns events into alerts and
 incidents. A Streamlit dashboard shows the results, along with suggested firewall/IDS
@@ -97,7 +97,7 @@ rules and downloadable reports.
 | `dashboard.py` | Streamlit SOC dashboard: KPIs, Plotly charts, live event table with CSV export, alert triage, and an incident playbook with mitigation rules and Markdown report export. |
 | `attack_simulator.py` | Traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection), SSH post-exploitation commands, and obfuscated/evasion payloads aimed at the ML fallback (Stage 5). |
 | `evaluate.py` | Offline evaluation on a labeled 64-sample dataset (30 standard malicious, 22 benign / tricky normal, 12 obfuscated / evasion). Reports confusion matrix, accuracy, precision, recall, F1, FPR, per-group and per-category results and latency; `--compare` runs the rule-based vs. hybrid ablation, `--json PATH` exports the summary. |
-| `tests/test_honeyguard.py` | `pytest` suite (106 test cases) for the database schema and migration, evidence hashing, status updates, analyzer rules, ML detector, SSH command splitting and correlation engine. Each test uses a temporary SQLite database. |
+| `tests/test_byblis.py` | `pytest` suite (106 test cases) for the database schema and migration, evidence hashing, status updates, analyzer rules, ML detector, SSH command splitting and correlation engine. Each test uses a temporary SQLite database. |
 
 ---
 
@@ -178,7 +178,7 @@ will see a banner like this:
 
 ```
 ================================================================
-       HoneyGuard - Honeypot & Threat Intelligence Platform
+         Byblis - Honeypot & Threat Intelligence Platform
 ================================================================
   [RUNNING]  Web Honeypot (HTTP)    http://127.0.0.1:8080
   [RUNNING]  SSH Honeypot           127.0.0.1:2222
@@ -311,14 +311,14 @@ excluded from version control via `.gitignore`.
 | `Port 8080/2222/8501 is already in use` | Find the process with `netstat -ano \| findstr :2222` (Windows) or `lsof -i :2222` (Linux/macOS) and stop it. |
 | Simulator says a honeypot is unreachable | Check that `python main.py` is running in another terminal. |
 | No new incident after re-running the simulator | Only one open incident is kept per IP. Close it in the dashboard, run `python main.py --reset-db`, or use `--source-ip`. |
-| `--reset-db` cannot delete the database | Another HoneyGuard process still has the file open. Stop it first. |
+| `--reset-db` cannot delete the database | Another Byblis process still has the file open. Stop it first. |
 | SSH client warns that the host key changed | `ssh_host_key.pem` was regenerated. Remove the old `[127.0.0.1]:2222` entry from `~/.ssh/known_hosts`. |
 
 ---
 
 ## Ethical and Legal Disclaimer
 
-HoneyGuard is an **educational project** intended **only for controlled academic,
+Byblis is an **educational project** intended **only for controlled academic,
 research and lab environments**.
 
 - Deploy it only on systems and networks that **you own or are explicitly authorized** to operate.
@@ -328,7 +328,7 @@ research and lab environments**.
 - Captured data may contain IP addresses, credentials and other personal data. Handle,
   store and delete it in accordance with applicable laws and regulations (e.g. **GDPR / KVKK**)
   and your institution's policies.
-- `attack_simulator.py` must only be pointed at **your own HoneyGuard instance**. Using it
+- `attack_simulator.py` must only be pointed at **your own Byblis instance**. Using it
   against third-party systems is illegal and unethical.
 - The generated `iptables` and Snort/Suricata rules are **recommendations**; review them
   before applying them to any real infrastructure.
