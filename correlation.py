@@ -113,15 +113,22 @@ def _create_alert(
     }
 
 
+def _risk_severity(risk_score: int) -> str:
+    if risk_score >= CRITICAL_RISK_THRESHOLD:
+        return "CRITICAL"
+    if risk_score >= HIGH_RISK_THRESHOLD:
+        return "HIGH"
+    return "MEDIUM"
+
+
 def _rule_high_risk(source_ip: str, attack_type: str, mitre_id: str, risk_score: int) -> dict | None:
     if risk_score < HIGH_RISK_THRESHOLD:
         return None
-    severity = "CRITICAL" if risk_score >= CRITICAL_RISK_THRESHOLD else "HIGH"
     return _create_alert(
         rule="High-Risk Attack Alert",
         source_ip=source_ip,
         alert_title=f"High-Risk Attack: {attack_type} ({mitre_id})",
-        severity=severity,
+        severity=_risk_severity(risk_score),
         mitre_id=mitre_id,
         event_count=1,
         description=(
@@ -172,11 +179,7 @@ def _highest_severity(alerts: list[dict], max_risk: int) -> str:
     severities = [alert.get("severity") for alert in alerts if alert.get("severity") in SEVERITY_ORDER]
     if severities:
         return max(severities, key=SEVERITY_ORDER.__getitem__)
-    if max_risk >= CRITICAL_RISK_THRESHOLD:
-        return "CRITICAL"
-    if max_risk >= HIGH_RISK_THRESHOLD:
-        return "HIGH"
-    return "MEDIUM"
+    return _risk_severity(max_risk)
 
 
 def _rule_incident_escalation(source_ip: str, events: list[dict]) -> int | None:

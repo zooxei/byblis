@@ -121,8 +121,9 @@ def _build_context(endpoint_or_cmd: str, payload: str) -> EventContext:
     else:
         method, target = "", endpoint
 
-    path = url_html_decode(target.split("?", 1)[0]) if method else url_html_decode(target)
-    query = url_html_decode(target.split("?", 1)[1]) if method and "?" in target else ""
+    target_path, _, target_query = target.partition("?")
+    path = url_html_decode(target_path if method else target)
+    query = url_html_decode(target_query) if method else ""
     cleaned = clean_payload(payload, "\n").strip()
 
     text = "\n".join(part for part in (path, query, cleaned) if part)
