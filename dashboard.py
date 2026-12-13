@@ -1,14 +1,12 @@
-"""Byblis SOC Analytics, Response & Reporting Panel (Streamlit)."""
-
-import sqlite3
 from datetime import datetime, timezone
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from correlation import _snort_sid
 from database import (
-    DB_NAME,
+    _connect,
     get_alerts,
     get_incidents,
     get_recent_events,
@@ -54,7 +52,7 @@ REPORT_EVENT_LIMIT = 200
 
 
 def query_scalar(query, params=()):
-    conn = sqlite3.connect(DB_NAME)
+    conn = _connect()
     try:
         row = conn.execute(query, params).fetchone()
         return row[0] if row and row[0] is not None else 0
@@ -63,7 +61,7 @@ def query_scalar(query, params=()):
 
 
 def load_all_events():
-    conn = sqlite3.connect(DB_NAME)
+    conn = _connect()
     try:
         return normalize_ml_scores(pd.read_sql_query("SELECT * FROM events ORDER BY id DESC", conn))
     finally:
@@ -137,34 +135,24 @@ def show_table(df, empty_message, column_config=None):
         st.dataframe(df, width="stretch", hide_index=True, column_config=column_config)
 
 
-def style_figure(fig, height=360):
+def render_chart(fig, empty_message, key):
+    if fig is None:
+        st.info(empty_message)
+        return
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        height=height,
+        height=360,
         margin=dict(l=10, r=10, t=50, b=10),
         legend=dict(bgcolor="rgba(0,0,0,0)"),
     )
-    return fig
-
-
-def render_chart(fig, empty_message, key):
-    if fig is None:
-        st.info(empty_message)
-    else:
-        st.plotly_chart(style_figure(fig), width="stretch", theme=None, key=key)
+    st.plotly_chart(fig, width="stretch", theme=None, key=key)
 
 
 def flash(message, level="success"):
+    # Survives st.rerun() so the status message is shown on the next render.
     st.session_state["flash"] = (message, level)
-
-
-def show_flash():
-    entry = st.session_state.pop("flash", None)
-    if entry:
-        message, level = entry
-        getattr(st, level, st.success)(message)
 
 
 def count_by(df, column, label):
@@ -275,11 +263,11 @@ def default_iptables(source_ip):
     )
 
 
-def default_snort(source_ip, incident_id):
+def default_snort(source_ip):
     return (
         f'alert ip {source_ip} any -> $HOME_NET any '
         f'(msg:"Byblis - Traffic from correlated attacker {source_ip}"; '
-        f"sid:{9000000 + int(incident_id)}; rev:1;)"
+        f"sid:{_snort_sid(source_ip)}; rev:1;)"
     )
 
 
@@ -442,7 +430,9 @@ kpi_cols[2].metric("Active Alerts", kpis["active_alerts"], border=True)
 kpi_cols[3].metric("Open Incidents", kpis["open_incidents"], border=True)
 
 st.divider()
-show_flash()
+if flash_entry := st.session_state.pop("flash", None):
+    flash_message, flash_level = flash_entry
+    getattr(st, flash_level, st.success)(flash_message)
 
 all_events_df = load_all_events()
 analytics_df = apply_filters(all_events_df, ip_filter, service_filter)
@@ -563,7 +553,7 @@ with incidents_tab:
         incident_open = incident_status != "closed"
 
         iptables_rule = incident.get("recommended_iptables") or default_iptables(incident_ip)
-        snort_rule = incident.get("recommended_snort") or default_snort(incident_ip, selected_incident_id)
+        snort_rule = incident.get("recommended_snort") or default_snort(incident_ip)
 
         related_alerts = to_dataframe(get_alerts())
         if not related_alerts.empty:

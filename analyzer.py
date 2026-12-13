@@ -1,7 +1,7 @@
 """Hybrid threat classifier mapping honeypot events to MITRE ATT&CK, kill chain stages and CWE."""
 
 import re
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 
 import ml_detector
 from payload_utils import clean_payload, url_html_decode
@@ -103,7 +103,7 @@ def _is_login_attempt(ctx: EventContext) -> bool:
 
 
 # Ordered from highest to lowest severity; the first match wins.
-RULES: list[tuple[Classification, Callable[[EventContext], bool]]] = [
+RULES = [
     (COMMAND_INJECTION_RESULT, lambda ctx: bool(COMMAND_INJECTION.search(ctx.text))),
     (SQL_INJECTION_RESULT, lambda ctx: bool(SQL_INJECTION.search(ctx.text))),
     (PATH_TRAVERSAL_RESULT, lambda ctx: bool(PATH_TRAVERSAL.search(ctx.text))),

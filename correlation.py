@@ -1,7 +1,5 @@
 """Deterministic SOC correlation engine that turns honeypot events into alerts and incidents."""
 
-from __future__ import annotations
-
 import ipaddress
 from datetime import datetime, timedelta, timezone
 
@@ -37,10 +35,6 @@ RECOMMENDED_ACTIONS = {
     "MEDIUM": "Rate-limit or temporarily block the source IP and keep the host on an active watchlist.",
     "LOW": "Monitor the source IP and review activity during the next triage cycle.",
 }
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _parse_timestamp(value: str | None) -> datetime | None:
@@ -231,7 +225,7 @@ def correlate_event(
     event_id: int | None = None,
 ) -> dict:
     """Correlate an event with recent history and persist alerts/incidents (event_id=None counts it in memory only)."""
-    now = _utcnow()
+    now = datetime.now(timezone.utc)
     risk_score = int(risk_score or 0)
 
     events = _events_for_ip(source_ip)

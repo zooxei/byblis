@@ -177,16 +177,19 @@ def category_breakdown(results):
     rows_by_label = defaultdict(list)
     for r in results:
         rows_by_label[r["label"]].append(r)
-    return {
-        label: {
+    breakdown = {}
+    # Benign label last, attack categories alphabetically before it.
+    for label, rows in sorted(rows_by_label.items(), key=lambda item: (item[0] == BENIGN_LABEL, item[0])):
+        correct = sum(r["correct"] for r in rows)
+        exact = sum(r["predicted_type"] == label for r in rows)
+        breakdown[label] = {
             "samples": len(rows),
-            "binary_correct": sum(r["correct"] for r in rows),
-            "exact_type_match": sum(r["predicted_type"] == label for r in rows),
-            "binary_accuracy": ratio(sum(r["correct"] for r in rows), len(rows)),
-            "exact_type_accuracy": ratio(sum(r["predicted_type"] == label for r in rows), len(rows)),
+            "binary_correct": correct,
+            "exact_type_match": exact,
+            "binary_accuracy": ratio(correct, len(rows)),
+            "exact_type_accuracy": ratio(exact, len(rows)),
         }
-        for label, rows in sorted(rows_by_label.items(), key=lambda item: (item[0] == BENIGN_LABEL, item[0]))
-    }
+    return breakdown
 
 
 def percentile(values, pct):
@@ -240,6 +243,14 @@ def describe(r):
     return f"[{r['service']}] {shorten(request)}{note}"
 
 
+def print_errors(results, prefix=""):
+    for title, kind in (("Missed Attacks (FN)", "fn"), ("False Alarms (FP)", "fp")):
+        rows = [r for r in results if not r["correct"] and (r["is_malicious"] == (kind == "fn"))]
+        print(f"\n{prefix}{title}: {len(rows)}")
+        for r in rows:
+            print(f"  - expected {r['label']}, got {r['predicted_type']} (risk {r['risk_score']}): {describe(r)}")
+
+
 def print_report(summary, results):
     print(f"Byblis Analyzer Evaluation: {len(results)} samples, {summary['repeat']} timed run(s) per sample")
     print(f"Prediction rule: {PREDICTION_RULE}")
@@ -278,12 +289,7 @@ def print_report(summary, results):
         for name, key in (("Mean", "mean_ms"), ("Median", "median_ms"), ("p95", "p95_ms"),
                           ("Min", "min_ms"), ("Max", "max_ms"))
     ])
-
-    for title, kind in (("Missed Attacks (FN)", "fn"), ("False Alarms (FP)", "fp")):
-        rows = [r for r in results if not r["correct"] and (r["is_malicious"] == (kind == "fn"))]
-        print(f"\n{title}: {len(rows)}")
-        for r in rows:
-            print(f"  - expected {r['label']}, got {r['predicted_type']} (risk {r['risk_score']}): {describe(r)}")
+    print_errors(results)
 
 
 def build_summary(results, repeat):
@@ -354,11 +360,7 @@ def run_comparison(repeat):
     deltas = {key: hybrid_metrics[key] - rule_metrics[key] for key in rule_metrics}
 
     print_comparison(rule_metrics, hybrid_metrics, deltas, repeat)
-    for title, kind in (("Hybrid Missed Attacks (FN)", "fn"), ("Hybrid False Alarms (FP)", "fp")):
-        rows = [r for r in hybrid_results if not r["correct"] and (r["is_malicious"] == (kind == "fn"))]
-        print(f"\n{title}: {len(rows)}")
-        for r in rows:
-            print(f"  - expected {r['label']}, got {r['predicted_type']} (risk {r['risk_score']}): {describe(r)}")
+    print_errors(hybrid_results, prefix="Hybrid ")
 
     return {
         "mode": "compare",
