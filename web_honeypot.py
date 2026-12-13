@@ -5,12 +5,12 @@ import logging
 from flask import Flask, render_template_string, request
 
 from analyzer import analyze_event
-from correlation import correlate_event
-from database import init_db, insert_event
+from correlation import log_correlation, store_and_correlate
+from database import init_db
+from payload_utils import clip_payload, to_text
 
 HOST = "127.0.0.1"
 PORT = 8080
-MAX_PAYLOAD_CHARS = 4096
 FAKE_SERVER_HEADER = "Apache/2.4.52 (Ubuntu)"
 
 FORBIDDEN_MARKERS = (
@@ -146,7 +146,7 @@ def get_source_ip():
 def build_payload():
     parts = []
     if request.query_string:
-        parts.append(f"query: {request.query_string.decode('utf-8', errors='replace')}")
+        parts.append(f"query: {to_text(request.query_string)}")
     if request.form:
         form_fields = "&".join(f"{key}={value}" for key, value in request.form.items(multi=True))
         parts.append(f"form: {form_fields}")
@@ -154,7 +154,7 @@ def build_payload():
         body = request.get_data(as_text=True)
         if body:
             parts.append(f"body: {body}")
-    return " | ".join(parts)[:MAX_PAYLOAD_CHARS]
+    return clip_payload(" | ".join(parts))
 
 
 def log_request():
@@ -166,27 +166,9 @@ def log_request():
         analysis = analyze_event(
             service="HTTP", endpoint_or_cmd=endpoint_or_cmd, payload=payload, user_agent=user_agent
         )
-        event_id = insert_event(
-            source_ip=source_ip,
-            source_port=int(request.environ.get("REMOTE_PORT") or 0),
-            service="HTTP",
-            endpoint_or_cmd=endpoint_or_cmd,
-            payload=payload,
-            user_agent=user_agent,
-            attack_type=analysis["attack_type"],
-            mitre_id=analysis["mitre_id"],
-            kill_chain_stage=analysis["kill_chain_stage"],
-            cwe_id=analysis["cwe_id"],
-            risk_score=analysis["risk_score"],
-            ml_score=analysis.get("ml_score", 0.0),
-        )
-        correlation = correlate_event(
-            source_ip=source_ip,
-            attack_type=analysis["attack_type"],
-            mitre_id=analysis["mitre_id"],
-            kill_chain_stage=analysis["kill_chain_stage"],
-            risk_score=analysis["risk_score"],
-            event_id=event_id,
+        source_port = int(request.environ.get("REMOTE_PORT") or 0)
+        event_id, correlation = store_and_correlate(
+            source_ip, source_port, "HTTP", endpoint_or_cmd, payload, user_agent, analysis
         )
     except Exception:
         logger.exception("Failed to store or correlate event for %s %s", request.method, request.path)
@@ -196,13 +178,7 @@ def log_request():
             request.method, request.path, source_ip,
             analysis["attack_type"], analysis["risk_score"], event_id,
         )
-        for alert in correlation["alerts_created"]:
-            logger.warning(
-                "ALERT [%s] %s from %s (%s)",
-                alert["severity"], alert["alert_title"], source_ip, alert["mitre_id"],
-            )
-        if correlation["incident_created"]:
-            logger.warning("INCIDENT #%d opened for %s", correlation["incident_id"], source_ip)
+        log_correlation(logger, correlation, source_ip)
 
 
 def error_page(code):

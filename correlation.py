@@ -5,8 +5,7 @@ from __future__ import annotations
 import ipaddress
 from datetime import datetime, timedelta, timezone
 
-import database
-from database import _fetch_all, insert_alert, insert_incident
+from database import _fetch_all, insert_alert, insert_event, insert_incident
 
 CORRELATION_WINDOW = timedelta(minutes=5)
 HISTORY_LIMIT = 500
@@ -272,64 +271,38 @@ def correlate_event(
     }
 
 
-if __name__ == "__main__":
-    import os
-    import tempfile
+def store_and_correlate(source_ip, source_port, service, endpoint_or_cmd, payload, user_agent, analysis):
+    """Insert an analyzed honeypot event and correlate it. Returns (event_id, correlation result)."""
+    event_id = insert_event(
+        source_ip=source_ip,
+        source_port=source_port,
+        service=service,
+        endpoint_or_cmd=endpoint_or_cmd,
+        payload=payload,
+        user_agent=user_agent,
+        attack_type=analysis["attack_type"],
+        mitre_id=analysis["mitre_id"],
+        kill_chain_stage=analysis["kill_chain_stage"],
+        cwe_id=analysis["cwe_id"],
+        risk_score=analysis["risk_score"],
+        ml_score=analysis.get("ml_score", 0.0),
+    )
+    result = correlate_event(
+        source_ip=source_ip,
+        attack_type=analysis["attack_type"],
+        mitre_id=analysis["mitre_id"],
+        kill_chain_stage=analysis["kill_chain_stage"],
+        risk_score=analysis["risk_score"],
+        event_id=event_id,
+    )
+    return event_id, result
 
-    original_db = database.DB_NAME
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
-        database.DB_NAME = os.path.join(tmp_dir, "correlation_dryrun.db")
-        try:
-            database.init_db()
-            print(f"[+] Dry-run database: {database.DB_NAME}")
 
-            def record(ip, attack_type, mitre_id, stage, cwe_id, score):
-                event_id = database.insert_event(
-                    source_ip=ip, source_port=40000, service="http", endpoint_or_cmd="POST /login",
-                    payload="dry-run", attack_type=attack_type, mitre_id=mitre_id,
-                    kill_chain_stage=stage, cwe_id=cwe_id, risk_score=score,
-                )
-                return correlate_event(ip, attack_type, mitre_id, stage, score, event_id=event_id)
-
-            # Scenario 1: SQLi (HIGH) then Command Injection (CRITICAL) -> two alerts -> incident.
-            r1 = record("198.51.100.7", "SQL Injection", "T1190", "Exploitation", "CWE-89", 85)
-            assert [a["severity"] for a in r1["alerts_created"]] == ["HIGH"] and not r1["incident_created"]
-            r2 = record("198.51.100.7", "Command Injection", "T1059", "Execution", "CWE-78", 95)
-            assert [a["severity"] for a in r2["alerts_created"]] == ["CRITICAL"] and r2["incident_created"]
-            r3 = record("198.51.100.7", "Path Traversal", "T1083", "Exploitation", "CWE-22", 80)
-            assert not r3["incident_created"], "an open incident must not be duplicated"
-            print("[+] Scenario 1 passed: high-risk alerts and single incident escalation")
-
-            # Scenario 2: 6 login attempts -> exactly one brute-force alert, no incident.
-            results = [
-                record("203.0.113.50", "Credential Access", "T1110", "Credential Access", "CWE-307", 40)
-                for _ in range(6)
-            ]
-            titles = [a["alert_title"] for r in results for a in r["alerts_created"]]
-            assert titles == [BRUTE_FORCE_TITLE], titles
-            assert not any(r["incident_created"] for r in results)
-            print("[+] Scenario 2 passed: brute-force alert fired once (deduplicated)")
-
-            # Scenario 3: scanning burst, then XSS -> two alerts -> incident.
-            for _ in range(5):
-                r = record("192.0.2.33", "Directory Probing", "T1595.003", "Reconnaissance", "CWE-538", 50)
-            assert [a["alert_title"] for a in r["alerts_created"]] == [SCAN_BURST_TITLE]
-            r = record("192.0.2.33", "XSS", "T1059.007", "Exploitation", "CWE-79", 70)
-            assert r["incident_created"]
-            print("[+] Scenario 3 passed: enumeration burst alert and incident escalation")
-
-            # Scenario 4: benign traffic -> nothing.
-            r = record("192.0.2.99", "Normal / Recon", "T1595", "Reconnaissance", "N/A", 10)
-            assert not r["alerts_created"] and not r["incident_created"]
-            print("[+] Scenario 4 passed: benign event produced no alerts")
-
-            print(f"\n[+] Alerts: {len(database.get_alerts())}, Incidents: {len(database.get_incidents())}")
-            for incident in database.get_incidents():
-                print(f"    #{incident['id']} {incident['source_ip']} risk={incident['total_risk_score']}")
-                print(f"        {incident['summary']}")
-                print(f"        {incident['recommended_iptables']}")
-                print(f"        {incident['recommended_snort']}")
-        finally:
-            database.DB_NAME = original_db
-
-    print(f"\n[+] Dry run complete. Real database untouched: {original_db}")
+def log_correlation(logger, result, source_ip):
+    for alert in result["alerts_created"]:
+        logger.warning(
+            "ALERT [%s] %s from %s (%s)",
+            alert["severity"], alert["alert_title"], source_ip, alert["mitre_id"],
+        )
+    if result["incident_created"]:
+        logger.warning("INCIDENT #%d opened for %s", result["incident_id"], source_ip)

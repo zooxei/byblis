@@ -132,7 +132,6 @@ def insert_alert(
     status="open",
     timestamp=None,
 ):
-    """Insert an alert and return its row id."""
     conn = _connect()
     try:
         cursor = conn.execute(
@@ -162,7 +161,6 @@ def insert_incident(
     status="open",
     timestamp=None,
 ):
-    """Insert an incident and return its row id."""
     conn = _connect()
     try:
         cursor = conn.execute(
@@ -226,37 +224,3 @@ def update_alert_status(alert_id, status):
 
 def update_incident_status(incident_id, status):
     return _update_status("incidents", incident_id, status)
-
-
-if __name__ == "__main__":
-    init_db()
-    print(f"[+] Database initialized: {DB_NAME}")
-
-    test_id = insert_event(
-        source_ip="203.0.113.10",
-        source_port=54321,
-        service="http",
-        endpoint_or_cmd="/login",
-        payload="username=admin' OR '1'='1&password=x",
-        user_agent="sqlmap/1.7",
-        attack_type="SQL Injection",
-        mitre_id="T1190",
-        kill_chain_stage="Exploitation",
-        cwe_id="CWE-89",
-        risk_score=8,
-    )
-
-    rows = _fetch_all("SELECT * FROM events WHERE id = ?", (test_id,))
-    print(f"[+] Inserted test event (id={test_id}):")
-    for key, value in rows[0].items():
-        print(f"    {key:<17}: {value}")
-
-    conn = _connect()
-    try:
-        conn.execute("DELETE FROM events WHERE id = ?", (test_id,))
-        conn.commit()
-    finally:
-        conn.close()
-
-    remaining = _fetch_all("SELECT id FROM events WHERE id = ?", (test_id,))
-    print(f"[+] Test event deleted: {not remaining}")

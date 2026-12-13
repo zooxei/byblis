@@ -1,11 +1,9 @@
 """Lightweight ML anomaly detector used as a fallback when no signature rule matches."""
 
-import html
 import math
 import re
 import threading
 from collections import Counter
-from urllib.parse import unquote_plus
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -13,14 +11,14 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
+from payload_utils import clean_payload
+
 RANDOM_STATE = 42
 DEFAULT_THRESHOLD = 0.65
-MAX_DECODE_PASSES = 3
 # Ratio features are smoothed with this minimum denominator so very short requests are not extreme outliers.
 MIN_RATIO_LENGTH = 16
 
 HTTP_METHOD_PREFIX = re.compile(r"^(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT)\s+")
-PAYLOAD_SECTION = re.compile(r"(?:^|\s\|\s)(?:query|form|body):\s")
 PERCENT_ESCAPE = re.compile(r"%[0-9a-fA-F]{2}")
 EMBEDDED_NEWLINE = re.compile(r"[\r\n]+")
 DIGITS = re.compile(r"\d+")
@@ -392,22 +390,12 @@ _model = None
 _model_lock = threading.Lock()
 
 
-def _decode(value: str) -> str:
-    decoded = value
-    for _ in range(MAX_DECODE_PASSES):
-        next_value = html.unescape(unquote_plus(decoded))
-        if next_value == decoded:
-            break
-        decoded = next_value
-    return decoded
-
-
 def normalize(text: str) -> str:
     """Decode, strip transport framing and canonicalize text so encodings and literals generalize."""
     parts = []
     for raw_part in (text or "").split("\n"):
         part = HTTP_METHOD_PREFIX.sub("", raw_part.strip())
-        part = _decode(PAYLOAD_SECTION.sub(" ", part))
+        part = clean_payload(part, " ")
         part = EMBEDDED_NEWLINE.sub(" _nl_ ", part).strip()
         if part and part not in parts:
             parts.append(part)

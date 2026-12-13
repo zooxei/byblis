@@ -92,7 +92,8 @@ rules and downloadable reports.
 | `ssh_honeypot.py` | Paramiko SSH honeypot on `0.0.0.0:2222`. Logs every login attempt and command, emulates a shell (including `;`, `&&`, `\|\|` and pipes; separators inside single or double quotes are not split) and generates `ssh_host_key.pem` on first run. |
 | `analyzer.py` | Ordered, regex-based classifier. Maps each event to an attack type, MITRE ATT&CK ID, Kill Chain stage, CWE ID and risk score, and adds a bonus for known scanner User-Agents (`sqlmap`, `nikto`, `nmap`, `hydra`, `gobuster`, ...). Falls back to `ml_detector.py` when no rule matches (`use_ml=False` disables it) and returns the `ml_score` for every event. |
 | `ml_detector.py` | ML anomaly detector. A `FeatureUnion` of character 2-4 gram TF-IDF and 9 scaled lexical features (length, entropy, percent-escape and delimiter ratios, mixed case, ...) feeds a class-balanced logistic regression. Trained in-process on first use from 175 benign and 173 malicious built-in samples (`random_state=42`); inputs are URL/HTML-decoded up to 3 times. `python ml_detector.py` prints 5-fold cross-validated metrics used to pick the 0.65 threshold. |
-| `correlation.py` | Deterministic correlation engine. Generates high-risk, brute-force and enumeration-burst alerts, escalates incidents and builds `iptables` / Snort rules. Has a dry-run self-test (`python correlation.py`). |
+| `correlation.py` | Deterministic correlation engine. Generates high-risk, brute-force and enumeration-burst alerts, escalates incidents and builds `iptables` / Snort rules. Also stores and correlates each analyzed honeypot event for both honeypots. |
+| `payload_utils.py` | Shared helpers: byte-to-text decoding, the repeated URL/HTML decode (up to 3 passes), payload section cleaning used by the analyzer and ML detector, and the 4096-character payload limit. |
 | `database.py` | SQLite storage (`honeypot.db`) for the `events`, `alerts` and `incidents` tables, SHA-256 evidence hashing, open/closed status updates, and an in-place migration that adds `events.ml_score` to older databases. |
 | `dashboard.py` | Streamlit SOC dashboard: KPIs, Plotly charts, live event table with CSV export, alert triage, and an incident playbook with mitigation rules and Markdown report export. |
 | `attack_simulator.py` | Traffic generator: directory probing burst, HTTP brute-force, web exploitation (SQLi, XSS, path traversal, command injection), SSH post-exploitation commands, and obfuscated/evasion payloads aimed at the ML fallback (Stage 5). |
@@ -252,11 +253,9 @@ Press **`Ctrl+C`** in the `main.py` terminal. All services are stopped and ports
 | `--source-ip` | *(none)* | Fake attacker IP sent via `X-Forwarded-For` (HTTP only). Lets you create a new incident without resetting the database. |
 | `-h`, `--help` | | Show help and exit. |
 
-### Standalone module self-tests
+### ML threshold report
 
 ```bash
-python analyzer.py      # classify sample payloads
-python correlation.py   # dry-run correlation scenarios on a temporary database
 python ml_detector.py   # 5-fold cross-validated threshold report for the ML detector
 ```
 

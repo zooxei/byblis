@@ -14,6 +14,8 @@ try:
 except ImportError:
     paramiko = None
 
+from payload_utils import to_text
+
 HTTP_TIMEOUT = 5
 SSH_CONNECT_TIMEOUT = 5
 SSH_PROMPT_TIMEOUT = 5
@@ -77,7 +79,6 @@ class ServiceUnavailable(Exception):
 class Stats:
     def __init__(self):
         self.http_sent = 0
-        self.http_failed = 0
         self.ssh_commands = 0
         self.ssh_logins = 0
 
@@ -179,7 +180,7 @@ def read_until_prompt(channel, timeout=SSH_PROMPT_TIMEOUT):
             chunk = channel.recv(4096)
             if not chunk:
                 break
-            buffer += chunk.decode("utf-8", errors="replace")
+            buffer += to_text(chunk)
             if buffer.endswith(SHELL_PROMPT_SUFFIX):
                 break
         elif channel.closed or channel.exit_status_ready():

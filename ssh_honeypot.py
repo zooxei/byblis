@@ -13,8 +13,9 @@ from datetime import datetime, timedelta
 import paramiko
 
 from analyzer import analyze_event
-from correlation import correlate_event
-from database import init_db, insert_event
+from correlation import log_correlation, store_and_correlate
+from database import init_db
+from payload_utils import clip_payload, to_text
 
 HOST = "0.0.0.0"
 PORT = 2222
@@ -24,7 +25,6 @@ HOST_KEY_BITS = 2048
 SERVER_VERSION = "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6"
 HOSTNAME = "prod-srv-01"
 HOME_DIR = "/root"
-MAX_PAYLOAD_CHARS = 4096
 MAX_LINE_CHARS = 4096
 LISTEN_BACKLOG = 100
 BANNER_TIMEOUT = 30
@@ -68,35 +68,16 @@ def load_host_key():
 def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, is_login=False):
     """Analyze, store and correlate an SSH event. Never raises so the fake shell keeps running."""
     try:
-        endpoint_or_cmd = (endpoint_or_cmd or "")[:MAX_PAYLOAD_CHARS]
-        payload = (payload or "")[:MAX_PAYLOAD_CHARS]
+        endpoint_or_cmd = clip_payload(endpoint_or_cmd)
+        payload = clip_payload(payload)
         analysis = analyze_event(
             service=LOGIN_SERVICE, endpoint_or_cmd=endpoint_or_cmd, payload=payload, user_agent=user_agent
         )
         if is_login and analysis["attack_type"] == DEFAULT_ATTACK_TYPE:
             analysis = {**LOGIN_CLASSIFICATION, "ml_score": analysis.get("ml_score", 0.0)}
 
-        event_id = insert_event(
-            source_ip=source_ip,
-            source_port=source_port,
-            service=LOGIN_SERVICE,
-            endpoint_or_cmd=endpoint_or_cmd,
-            payload=payload,
-            user_agent=user_agent,
-            attack_type=analysis["attack_type"],
-            mitre_id=analysis["mitre_id"],
-            kill_chain_stage=analysis["kill_chain_stage"],
-            cwe_id=analysis["cwe_id"],
-            risk_score=analysis["risk_score"],
-            ml_score=analysis.get("ml_score", 0.0),
-        )
-        correlation = correlate_event(
-            source_ip=source_ip,
-            attack_type=analysis["attack_type"],
-            mitre_id=analysis["mitre_id"],
-            kill_chain_stage=analysis["kill_chain_stage"],
-            risk_score=analysis["risk_score"],
-            event_id=event_id,
+        event_id, correlation = store_and_correlate(
+            source_ip, source_port, LOGIN_SERVICE, endpoint_or_cmd, payload, user_agent, analysis
         )
     except Exception:
         logger.exception("Failed to store or correlate SSH event from %s: %r", source_ip, endpoint_or_cmd)
@@ -106,13 +87,7 @@ def record_event(source_ip, source_port, endpoint_or_cmd, payload, user_agent, i
         "Captured SSH %r from %s -> %s (risk %d, event #%d)",
         endpoint_or_cmd, source_ip, analysis["attack_type"], analysis["risk_score"], event_id,
     )
-    for alert in correlation["alerts_created"]:
-        logger.warning(
-            "ALERT [%s] %s from %s (%s)",
-            alert["severity"], alert["alert_title"], source_ip, alert["mitre_id"],
-        )
-    if correlation["incident_created"]:
-        logger.warning("INCIDENT #%d opened for %s", correlation["incident_id"], source_ip)
+    log_correlation(logger, correlation, source_ip)
 
 
 class HoneypotServer(paramiko.ServerInterface):
@@ -165,9 +140,7 @@ class HoneypotServer(paramiko.ServerInterface):
         return True
 
     def check_channel_exec_request(self, channel, command):
-        if isinstance(command, bytes):
-            command = command.decode("utf-8", errors="replace")
-        self.exec_command = command
+        self.exec_command = to_text(command)
         self.session_ready.set()
         return True
 
